@@ -216,6 +216,54 @@ class _KanbanDispatcher:
         """Run one dispatch_once per board. Returns (slug, result) pairs."""
         return [(slug, self.tick_once_for_board(slug)) for slug in self._board_slugs()]
 
+    def stall_probe(self) -> tuple[bool, bool]:
+        """``(ready_nonempty, below_cap)`` across every board the dispatcher would spawn for.
+
+        ``below_cap`` is the question the stall warning needs: could the
+        dispatcher have admitted one of those cards, or is every one of them
+        waiting on a saturated concurrency cap (``kanban.max_in_progress``,
+        ``kanban.max_in_progress_per_profile``, ``kanban.max_spawn``)? Ready
+        work with no headroom is a healthy serial board; ready work WITH
+        headroom that still produced no spawn is the stall worth warning about.
+        """
+        kbd = _kbd()
+        _review_probe = kbd.review_dispatch_enabled()
+        ready = False
+        below_cap = False
+        from hermes_cli import kanban_db as _kb
+        with _kb.pin_first_board_resolution():
+            for slug in self._board_slugs():
+                conn = None
+                try:
+                    conn = _kbc().connect(board=slug)
+                    if not ready:
+                        ready = kbd.has_spawnable_ready(conn) or (
+                            _review_probe and kbd.has_spawnable_review(conn)
+                        )
+                    if not below_cap:
+                        below_cap = kbd.has_ready_below_cap(
+                            conn,
+                            max_spawn=self.settings.max_spawn,
+                            max_in_progress=self.settings.max_in_progress,
+                            max_in_progress_per_profile=self.settings.max_in_progress_per_profile,
+                            board=slug,
+                            include_review=_review_probe,
+                        )
+                    if ready and below_cap:
+                        break
+                except Exception:
+                    # Fail open: an unreadable board must not silently look
+                    # "cap-saturated" and hide a stall.
+                    logger.debug(
+                        "kanban dispatcher: cap probe failed on board %s", slug, exc_info=True
+                    )
+                    continue
+                finally:
+                    if conn is not None:
+                        with contextlib.suppress(Exception):
+                            conn.close()
+        return ready, below_cap
+
     def ready_nonempty(self) -> bool:
         """Is there a ready+assigned+unclaimed task on ANY board the dispatcher would spawn for?
 
@@ -225,23 +273,7 @@ class _KanbanDispatcher:
         review dispatch is on (same gate as the dispatcher): a task waiting
         for a human reviewer is idle, not stuck.
         """
-        kbd = _kbd()
-        _review_probe = kbd.review_dispatch_enabled()
-        from hermes_cli import kanban_db as _kb
-        with _kb.pin_first_board_resolution():
-            for slug in self._board_slugs():
-                conn = None
-                try:
-                    conn = _kbc().connect(board=slug)
-                    if kbd.has_spawnable_ready(conn) or (_review_probe and kbd.has_spawnable_review(conn)):
-                        return True
-                except Exception:
-                    continue
-                finally:
-                    if conn is not None:
-                        with contextlib.suppress(Exception):
-                            conn.close()
-        return False
+        return self.stall_probe()[0]
 
     def auto_decompose_tick(self, auto_decompose_per_tick: int) -> int:
         """Auto-decompose up to N triage tasks across all boards into ready workgraphs.
