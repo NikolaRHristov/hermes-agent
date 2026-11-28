@@ -151,17 +151,25 @@ class DispatchResult:
     """Memory pressure that restricted this tick: ``"critical"`` (no new
     workers), ``"elevated"`` (at most one), ``None`` (no restriction).
     Reclaim/promotion bookkeeping still ran; deferred tasks stay queued."""
+    cap_hold: Optional[str] = None
+    """The concurrency cap that kept this tick from spawning at all:
+    ``"max_spawn"`` (this board already at ``kanban.max_spawn``) or
+    ``"max_in_progress"`` (the host-wide budget is spent). ``None`` when the
+    tick had spawn headroom. Health telemetry reads it, together with
+    ``skipped_per_profile_capped``, to tell "the cap is saturated, so spawning
+    nothing is correct" from a real stall."""
 
 
 def describe_suppression(results: Iterable[Optional[DispatchResult]]) -> str:
     """One line naming why the tick(s) held ready work back, or ``""``.
 
     ``active_pr=1, recent_success=2, rate_limited=1, skipped_locked=1,
-    memory_pressure=critical`` — the respawn-guard reasons counted per task
-    plus the tick-level holds. Feeds the "dispatcher stuck" warnings of the
-    CLI daemon and the embedded gateway dispatcher, which otherwise report a
-    bare zero-spawn count while ``hermes kanban tail`` is the only place the
-    guard reason is written (#111910).
+    per_profile_capped=3, cap_max_in_progress=1, memory_pressure=critical``
+    collects the respawn-guard reasons counted per task plus the tick-level
+    holds. Feeds the "dispatcher stuck" warnings of the CLI daemon and the
+    embedded gateway dispatcher, which otherwise report a bare zero-spawn
+    count while ``hermes kanban tail`` is the only place the guard reason is
+    written (#111910).
     """
     counts: dict[str, int] = {}
     pressure: Optional[str] = None
@@ -172,6 +180,12 @@ def describe_suppression(results: Iterable[Optional[DispatchResult]]) -> str:
             counts[reason] = counts.get(reason, 0) + 1
         if res.rate_limited:
             counts["rate_limited"] = counts.get("rate_limited", 0) + len(res.rate_limited)
+        if res.skipped_per_profile_capped:
+            counts["per_profile_capped"] = (
+                counts.get("per_profile_capped", 0) + len(res.skipped_per_profile_capped)
+            )
+        if res.cap_hold:
+            counts[f"cap_{res.cap_hold}"] = 1
         if res.skipped_locked:
             counts["skipped_locked"] = counts.get("skipped_locked", 0) + 1
         if res.memory_pressure:
@@ -1819,6 +1833,68 @@ def has_spawnable_review(conn: sqlite3.Connection) -> bool:
     return _has_spawnable(conn, "review")
 
 
+def has_ready_below_cap(
+    conn: sqlite3.Connection,
+    *,
+    max_spawn: Optional[int] = None,
+    max_in_progress: Optional[int] = None,
+    max_in_progress_per_profile: Optional[int] = None,
+    board: Optional[str] = None,
+    include_review: bool = False,
+) -> bool:
+    """True iff a ready (or enabled review) card could be admitted this moment.
+
+    The cap-aware twin of :func:`has_spawnable_ready`: the same profile-existence
+    gate, plus the concurrency caps :func:`_tick_spawn_budget` and the
+    per-profile cap apply. Health telemetry needs the distinction: ready work
+    that exists only because a cap is saturated is correctly idle, while ready
+    work with headroom that still did not spawn is a real stall. The caps are
+    read from board state, not from the previous tick's result, so a tick that
+    was skipped for another reason (lock contention, a failed spawn) is still
+    judged on whether the dispatcher *could* have spawned.
+    """
+    statuses = ("ready", "review") if include_review else ("ready",)
+    rows = conn.execute(
+        "SELECT id, assignee FROM tasks "
+        f"WHERE status IN ({','.join('?' * len(statuses))}) "
+        "AND assignee IS NOT NULL AND claim_lock IS NULL",
+        statuses,
+    ).fetchall()
+    if not rows:
+        return False
+    profile_exists = _profile_exists_fn()
+    if profile_exists is not None:
+        # Same gate as _has_spawnable: a control-plane lane (or an assignee the
+        # dispatch_profiles allowlist excludes) cannot be spawned, cap or no cap.
+        rows = [row for row in rows if profile_exists(row["assignee"])]
+        if not rows:
+            return False
+
+    # Same caps the tick applies, so headroom here cannot disagree with it.
+    if not isinstance(max_spawn, int):
+        max_spawn = None  # unparsed config value: not a cap this probe can judge
+    may_spawn, _budget, _cap = _spawn_headroom(
+        conn, max_spawn=max_spawn, max_in_progress=max_in_progress, board=board,
+    )
+    if not may_spawn:
+        return False
+
+    if not isinstance(max_in_progress_per_profile, int) or max_in_progress_per_profile <= 0:
+        return True
+    running_by_assignee = {
+        row["assignee"]: int(row["n"])
+        for row in conn.execute(
+            "SELECT assignee, COUNT(*) AS n FROM tasks "
+            "WHERE status = 'running' AND assignee IS NOT NULL "
+            "GROUP BY assignee"
+        )
+    }
+    return any(
+        running_by_assignee.get(row["assignee"], 0) < max_in_progress_per_profile
+        for row in rows
+    )
+
+
 def review_dispatch_enabled() -> bool:
     """Whether review tasks dispatch automatically. Default true (Hermes ships
     ``sdlc-review``); operators disable it for human-only review boards.
@@ -2203,6 +2279,46 @@ def _run_reclaim_phase(
     result.promoted = _kb.recompute_ready(conn, failure_limit=failure_limit)
 
 
+def _spawn_headroom(
+    conn: sqlite3.Connection,
+    *,
+    max_spawn: Optional[int],
+    max_in_progress: Optional[int],
+    board: Optional[str],
+) -> tuple[bool, Optional[int], Optional[str]]:
+    """``(may_spawn, spawn_budget, cap_hold)`` under this board's concurrency caps.
+
+    ``budget None`` means uncapped. ``max_spawn`` bounds this board's running
+    workers; ``max_in_progress`` bounds the whole host, so workers on other
+    boards count against it. ``cap_hold`` names the cap that refused the tick.
+    Shared by the dispatch tick and :func:`has_ready_below_cap` so "the cap is
+    saturated" means the same thing to both.
+    """
+    # Count already-running tasks so max_spawn enforces concurrency, not a
+    # per-tick budget: "running" tasks stay running until the worker makes a
+    # terminal board call (kanban_complete/kanban_block/kanban_request_review)
+    # or the TTL reclaims them.
+    running = 0
+    budget: Optional[int] = None
+    if max_spawn is not None or max_in_progress is not None:
+        running = count_running_tasks(conn)
+
+    # Both ready and review loops consume from the same budget.
+    if max_spawn is not None:
+        if running >= max_spawn:
+            return False, None, "max_spawn"
+        budget = max_spawn - running
+
+    if max_in_progress is not None:
+        total_running = running + count_running_tasks_other_boards(board)
+        if total_running >= max_in_progress:
+            return False, None, "max_in_progress"
+        remaining = max_in_progress - total_running
+        if budget is None or budget > remaining:
+            budget = remaining
+    return True, budget, None
+
+
 def _tick_spawn_budget(
     conn: sqlite3.Connection,
     result: DispatchResult,
@@ -2219,27 +2335,14 @@ def _tick_spawn_budget(
     every other board count against the same budget, else N boards multiply the
     cap by N — exactly the fan-out the memory-derived default exists to prevent.
     """
-    # Count already-running tasks so max_spawn enforces concurrency, not a
-    # per-tick budget: "running" tasks stay running until the worker makes a terminal
-    # board call (kanban_complete/kanban_block/kanban_request_review) or the TTL reclaims them.
-    running_count = 0
-    spawn_budget: Optional[int] = None
-    if max_spawn is not None or max_in_progress is not None:
-        running_count = count_running_tasks(conn)
-
-    # Both ready and review loops consume from the same budget.
-    if max_spawn is not None:
-        if running_count >= max_spawn:
-            return False, None
-        spawn_budget = max_spawn - running_count
-
-    if max_in_progress is not None:
-        total_running = running_count + count_running_tasks_other_boards(board)
-        if total_running >= max_in_progress:
-            return False, None
-        remaining = max_in_progress - total_running
-        if spawn_budget is None or spawn_budget > remaining:
-            spawn_budget = remaining
+    may_spawn, spawn_budget, cap_hold = _spawn_headroom(
+        conn, max_spawn=max_spawn, max_in_progress=max_in_progress, board=board,
+    )
+    # Health telemetry reads this: a saturated cap means spawning nothing is
+    # the correct behaviour, not a stall.
+    result.cap_hold = cap_hold
+    if not may_spawn:
+        return False, None
 
     # Memory-pressure guard: a static cap can't see the host's actual state.
     # critical -> spawn nothing this tick; elevated -> at most one new worker.
