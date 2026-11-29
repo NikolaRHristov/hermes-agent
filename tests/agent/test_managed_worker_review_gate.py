@@ -2,7 +2,8 @@
 
 `load_background_review_settings` used to refuse every finite turn; the managed-worker opt-in
 narrows that refusal to "finite and not a worker that opted in", and the drain has to mean the
-review *finished* rather than "its request phase returned".
+review *finished* rather than "its request phase returned": `request_done` is published before
+the completion log and the summary are written, so the thread handle is what the wait joins.
 """
 
 from __future__ import annotations

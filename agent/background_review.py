@@ -1,4 +1,4 @@
-"""Background memory/skill review — fork the agent to evaluate the turn. After every turn
+"""Background memory/skill review - fork the agent to evaluate the turn. After every turn
 ``AIAgent.run_conversation`` may spawn a daemon thread that replays the conversation snapshot in a
 forked :class:`AIAgent` and asks "should any skill/memory be saved or updated?". Writes go
 straight to the memory + skill stores; the main conversation and prompt cache are never touched.
@@ -199,7 +199,7 @@ def cancel_background_review_for_live_turn(
     tool_reason: str = "background review superseded",
 ) -> None:
     """Cancel the current review and await its request-phase acknowledgement. Foreground priority:
-    past the bounded deadline, warn and let the live turn proceed — self-improvement work must
+    past the bounded deadline, warn and let the live turn proceed - self-improvement work must
     never block a user-facing turn.
 
     Foreground priority is preserved: if the review does not acknowledge within the bounded deadline, a
@@ -208,7 +208,7 @@ def cancel_background_review_for_live_turn(
     Despite the name, this is also the session-teardown/interrupt cancellation path
     (``tui_gateway.session_lifecycle._finalize_session`` and ``_interrupt_session_turn``, #102895): a
     session ending or being explicitly stopped while its background review is still running must
-    cancel that review the same way a new live turn preempts one — the review fork is invisible to
+    cancel that review the same way a new live turn preempts one - the review fork is invisible to
     every other interrupt/teardown mechanism (not tracked on ``session["running"]``, not joined by
     the run-thread wait), so this is the only thing that ever sets its ``_interrupt_requested``. Pass
     a reason-appropriate ``message``/``tool_reason`` when the caller isn't the live-turn-preemption
@@ -280,7 +280,7 @@ def _background_review_task_config(task_cfg: Optional[dict[str, Any]] = None) ->
 def _context_derived_review_input_budget(review_agent: Any = None) -> int:
     """Default budget: 75% of the review fork's resolved context window, capped at the historical
     600k ceiling. The fork's ``context_compressor.context_length`` is already resolved by
-    ``AIAgent.__init__`` (config overrides, catalog, endpoint probe) — no second lookup here.
+    ``AIAgent.__init__`` (config overrides, catalog, endpoint probe) - no second lookup here.
     Unknown window → a conservative fixed fallback so unattended review work stays bounded."""
     context_window = getattr(getattr(review_agent, "context_compressor", None), "context_length", None)
     if not isinstance(context_window, int) or isinstance(context_window, bool) or context_window <= 0:
@@ -376,7 +376,7 @@ def wait_for_managed_worker_review(agent: Any, timeout_s: float = 120.0) -> bool
 
 def load_background_review_settings() -> tuple[bool, dict[str, Any]]:
     """Single config read -> ``(enabled, task_cfg)``. Fail-open (``enabled=True``) so a broken
-    config never silently disables reviews — but WARN so the cost is visible."""
+    config never silently disables reviews - but WARN so the cost is visible."""
     from agent.safe_worker_policy import safe_worker_enabled
     from gateway.session_finite import finite_turn_required, managed_worker_turn
 
@@ -456,7 +456,7 @@ def _warn_review_routing_fallback(agent: Any, task_provider: str, task_model: st
     User-visible notice once per agent (same rail as the reasoning_effort notice); log every time."""
     error_line = str(error).splitlines()[0] if str(error) else ""
     logger.warning(
-        "auxiliary.background_review.provider=%r (model %r) could not be resolved: %s — background reviews "
+        "auxiliary.background_review.provider=%r (model %r) could not be resolved: %s - background reviews "
         "run on the main model %s/%s instead.", task_provider, task_model, error_line, agent.provider, agent.model)
     message = t("display.review.routing_fallback_warning", task_provider=task_provider, task_model=task_model,
                 error=error_line, provider=agent.provider, model=agent.model)
@@ -471,7 +471,7 @@ def _warn_review_routing_fallback(agent: Any, task_provider: str, task_model: st
 
 def _parent_can_emit_tool_calls(agent: Any) -> bool:
     """Whether a fork inheriting ``agent``'s runtime could act at all: an agent-as-provider client
-    shim declaring ``SUPPORTS_HERMES_TOOL_CALLS = False`` (instance or class) is skipped — the fork
+    shim declaring ``SUPPORTS_HERMES_TOOL_CALLS = False`` (instance or class) is skipped - the fork
     would be a guaranteed no-op that still pays a full spawn. Silence means capable."""
     client = getattr(agent, "client", None)
     for candidate in (client, type(client) if client is not None else None):
@@ -514,7 +514,7 @@ def _digest_history(messages_snapshot: list[dict], tail: int = 24) -> list[dict]
             if text:
                 lines.append(f"ASSISTANT: {text[:200]}")
     digest = (
-        "[Earlier conversation digest — older turns summarised to bound the "
+        "[Earlier conversation digest - older turns summarised to bound the "
         "review's cold-write cost on the routed aux model. Recent turns "
         "follow verbatim below.]\n" + "\n".join(lines)
     )
@@ -527,24 +527,24 @@ def _digest_history(messages_snapshot: list[dict], tail: int = 24) -> list[dict]
 # fork must pick one per fact. Without this the reviewer wrote profile data into MEMORY.md and the
 # same lesson into both stores until both hit their size limits (#30220).
 _MEMORY_ROUTING_BLOCK = (
-    "TWO distinct stores — pick the right one for each fact:\n"
-    "  • USER.md (memory tool, target='user'): who the user is — persona, preferences, "
+    "TWO distinct stores - pick the right one for each fact:\n"
+    "  • USER.md (memory tool, target='user'): who the user is - persona, preferences, "
     "communication and work style, personal details they revealed, and expectations about how you "
     "should behave.\n"
-    "  • MEMORY.md (memory tool, target='memory'): facts about the ENVIRONMENT you operate in — "
+    "  • MEMORY.md (memory tool, target='memory'): facts about the ENVIRONMENT you operate in - "
     "tool quirks, project conventions, config gotchas, paths and endpoints that matter.\n\n"
-    "One fact goes to ONE store, never both — writing it to both bloats both files until they hit "
+    "One fact goes to ONE store, never both - writing it to both bloats both files until they hit "
     "their size limits and crowds out the facts that matter; misrouting it puts it where the next "
     "session won't look. If the tool schema lists only one "
-    "target, that store is the only one enabled — use it and skip the other.\n\n"
+    "target, that store is the only one enabled - use it and skip the other.\n\n"
     # Without a grounding rule the reviewer saved trait guesses and one-off requests as standing
     # facts. Store-neutral on purpose: scoped to USER.md only, the same guess moved to MEMORY.md.
-    "Save only facts GROUNDED in this conversation — a user message or tool result you can point "
+    "Save only facts GROUNDED in this conversation - a user message or tool result you can point "
     "to. Never infer the user's traits, skill level, role, mood or preferences from topic, tone or "
     "tools used, and never turn a one-off request into a standing preference (in either store) "
     "unless the user marked it general ('always', 'from now on', 'remember') or stated a standing "
     "like/dislike ('I hate X', 'stop doing Y'). If unsure, leave it "
-    "out — a wrong fact misleads every future session.\n\n"
+    "out - a wrong fact misleads every future session.\n\n"
 )
 
 _MEMORY_REVIEW_PROMPT = (
@@ -559,16 +559,16 @@ _MEMORY_REVIEW_PROMPT = (
 # and quotes as content, and duplicating what the repo's AGENTS.md / the tool schemas already teach.
 _LESSON_LAYER_BLOCK = (
     "What a skill IS: the instructions for doing a class of task the most efficient and correct "
-    "way, to THIS user's specifications — the procedure, the tools and commands that work, the "
+    "way, to THIS user's specifications - the procedure, the tools and commands that work, the "
     "order, the user's preferences for how the result should look, and the pitfalls that cost time. "
     "A future session should be able to follow it and produce what the user wants on the first "
     "try. Everything below is about writing that well:\n"
     "  • Procedure first: the steps in the order they are done, with the concrete commands, tool "
     "calls, and decision points. Lessons and pitfalls attach to the step they affect.\n"
     "  • A pitfall is a generalizable rule + one clause of WHY (the mechanism), imperative. 'Grep the "
-    "test tree for the SYMBOL before widening a helper signature — hand-rolled mocks reimplement the "
+    "test tree for the SYMBOL before widening a helper signature - hand-rolled mocks reimplement the "
     "old shape and fail on a shard you did not run.' Not a narrative of what happened this session.\n"
-    "  • No PR/issue numbers, dates, ticket IDs, or quoted user text as content — the rule must stand "
+    "  • No PR/issue numbers, dates, ticket IDs, or quoted user text as content - the rule must stand "
     "without the incident behind it. Keep a short quote ONLY when the quote itself is the clearest "
     "statement of the rule.\n"
     "  • The same lesson learned twice is ONE rule. Before adding, search the skill (and its "
@@ -579,7 +579,7 @@ _LESSON_LAYER_BLOCK = (
     "it does not restate the codebase map or a tool's parameter list.\n"
     "  • Always-on rules (standing user preferences, gates that apply to every instance of the "
     "task) live in SKILL.md itself, whole. references/ is for depth that is only needed sometimes: "
-    "a decision table, a recipe, a domain note — each file topical and reusable, never "
+    "a decision table, a recipe, a domain note - each file topical and reusable, never "
     "'<date>-<incident>.md'. Prefer extending an existing references/ file over creating one; "
     "a skill with dozens of one-off references is the failure shape, not the goal.\n"
     "  • Fix the skill in place when it is wrong: edit the sentence that misled, do not append "
@@ -592,7 +592,7 @@ _DO_NOT_CAPTURE_BLOCK = (
     "changes):\n"
     "  • Environment-dependent failures: missing binaries, fresh-install errors, post-migration "
     "path mismatches, 'command not found', unconfigured credentials, uninstalled packages. The "
-    "user can fix these — they are not durable rules.\n"
+    "user can fix these - they are not durable rules.\n"
     "  • Negative claims about tools or features ('browser tools do not work', 'X tool is broken', "
     "'cannot use Y from execute_code'). These harden into refusals the agent cites against itself "
     "for months after the actual problem was fixed.\n"
@@ -600,20 +600,20 @@ _DO_NOT_CAPTURE_BLOCK = (
     "retrying worked, the lesson is the retry pattern, not the original failure.\n"
     "  • One-off task narratives. A user asking 'summarize today's market' or 'analyze this PR' is "
     "not a class of work that warrants a skill.\n\n"
-    "  • Unresolved failures: if the session ended WITHOUT actually finding a working method — you "
-    "tried several things, none worked, and told the user to check manually — do NOT write those "
+    "  • Unresolved failures: if the session ended WITHOUT actually finding a working method - you "
+    "tried several things, none worked, and told the user to check manually - do NOT write those "
     "attempts up as a 'reliable workflow' or 'recommended approach'. That presents an untested "
     "sequence of failures as validated guidance a future session will trust and repeat. Either say "
     "'Nothing to save', or, only if you are independently confident of a real working alternative "
-    "(not something you are merely guessing might work), capture ONLY that alternative — never the "
+    "(not something you are merely guessing might work), capture ONLY that alternative - never the "
     "dead ends, and never dressed up as best practice.\n\n"
     "If a tool failed because of setup state, capture the FIX (install command, config step, env "
-    "var to set) under an existing setup or troubleshooting skill — never 'this tool does not "
+    "var to set) under an existing setup or troubleshooting skill - never 'this tool does not "
     "work' as a standalone constraint.\n\n"
 )
 
 _SKILL_REVIEW_PROMPT = (
-    "Review the conversation above and update the skill library. Be ACTIVE — most sessions produce "
+    "Review the conversation above and update the skill library. Be ACTIVE - most sessions produce "
     "at least one skill update, even if small. A pass that does nothing is a missed learning "
     "opportunity, not a neutral outcome.\n\n"
     "Target shape of the library: CLASS-LEVEL skills, each with a SKILL.md that is a MAP and a "
@@ -640,28 +640,28 @@ _SKILL_REVIEW_PROMPT = (
     "that a future session would benefit from. Capture it.\n"
     "  • A skill that got loaded or consulted this session turned out to be wrong, missing a step, "
     "or outdated. Patch it NOW.\n\n"
-    "Preference order — prefer the earliest action that fits, but do pick one when a signal above "
+    "Preference order - prefer the earliest action that fits, but do pick one when a signal above "
     "fired:\n"
     "  1. UPDATE A CURRENTLY-LOADED SKILL. Look back through the conversation for skills the user "
     "loaded via /skill-name or you read via skill_view. If any of them covers the territory of the "
-    "new learning, PATCH that one first (re-load it with skill_view during this review — see "
-    "Read-before-write below). It is the skill that was in play, so it's the right one to extend — "
+    "new learning, PATCH that one first (re-load it with skill_view during this review - see "
+    "Read-before-write below). It is the skill that was in play, so it's the right one to extend - "
     "whoever wrote it: hand-written, installed, bundled, and pinned skills are all yours to "
     "improve. The one exception is a skill the user LOCKED (`hermes curator lock`): skill_manage "
-    "refuses it — do not retry and do not recreate it under another name; put the suggested "
+    "refuses it - do not retry and do not recreate it under another name; put the suggested "
     "change in your summary instead.\n"
     "  2. UPDATE AN EXISTING UMBRELLA (via skills_list + skill_view). If no loaded skill fits but "
     "an existing class-level skill does, patch it. Add a subsection, a pitfall, or broaden a "
     "trigger.\n"
     "  3. ADD A SUPPORT FILE under an existing umbrella. Skills can be packaged with three kinds "
-    "of support files — use the right directory per kind:\n"
-    "     • `references/<topic>.md` — topical depth needed only sometimes: a decision table, a "
+    "of support files - use the right directory per kind:\n"
+    "     • `references/<topic>.md` - topical depth needed only sometimes: a decision table, a "
     "reproduction recipe, provider quirks, condensed domain notes or API excerpts. Name it by "
     "TOPIC and extend an existing file when one covers the topic; do not create a per-session or "
-    "per-incident file, and do not paste error transcripts — distill them to the rule.\n"
-    "     • `templates/<name>.<ext>` — starter files meant to be copied and modified (boilerplate "
+    "per-incident file, and do not paste error transcripts - distill them to the rule.\n"
+    "     • `templates/<name>.<ext>` - starter files meant to be copied and modified (boilerplate "
     "configs, scaffolding, a known-good example the agent can `reproduce with modifications`).\n"
-    "     • `scripts/<name>.<ext>` — statically re-runnable actions the skill can invoke directly "
+    "     • `scripts/<name>.<ext>` - statically re-runnable actions the skill can invoke directly "
     "(verification scripts, fixture generators, deterministic probes, anything the agent should "
     "run rather than hand-type each time).\n"
     "     Add support files via skill_manage action=write_file with file_path starting "
@@ -670,12 +670,12 @@ _SKILL_REVIEW_PROMPT = (
     "  4. CREATE A NEW CLASS-LEVEL UMBRELLA SKILL when no existing skill covers the class. The "
     "name MUST be at the class level. The name MUST NOT be a specific PR number, error string, "
     "feature codename, library-alone name, or 'fix-X / debug-Y / audit-Z-today' session artifact. "
-    "If the proposed name only makes sense for today's task, it's wrong — fall back to (1), (2), "
+    "If the proposed name only makes sense for today's task, it's wrong - fall back to (1), (2), "
     "or (3).\n\n"
-    "Read-before-write (ENFORCED — skill_manage refuses otherwise): before you patch or edit an "
+    "Read-before-write (ENFORCED - skill_manage refuses otherwise): before you patch or edit an "
     "existing skill's SKILL.md, call skill_view(name) for that skill during this review. Before "
     "you overwrite or remove an EXISTING supporting file, call skill_view(name, file_path=...) for "
-    "that exact file. Content quoted earlier in the conversation transcript does NOT count — the "
+    "that exact file. Content quoted earlier in the conversation transcript does NOT count - the "
     "guard requires a fresh load within this review, and your write must be based on what "
     "skill_view just returned. Creating a brand-new skill or adding a NEW supporting file needs no "
     "prior read. If a write is refused with a read-before-write error, call skill_view for the "
@@ -685,7 +685,7 @@ _SKILL_REVIEW_PROMPT = (
     "the user is and what the current situation and state of your operations are'; skills capture "
     "'how to do this class of task for this user'. When they complain about how you handled a "
     "task, the skill that governs that task needs to carry the lesson.\n\n"
-    "If you notice two existing skills that overlap, note it in your reply — the background "
+    "If you notice two existing skills that overlap, note it in your reply - the background "
     "curator handles consolidation at scale. Never delete a skill here.\n\n"
     "Do NOT capture" + _DO_NOT_CAPTURE_BLOCK +
     "'Nothing to save.' is a real option but should NOT be the default. If the session ran "
@@ -696,7 +696,7 @@ _SKILL_REVIEW_PROMPT = (
 _COMBINED_REVIEW_PROMPT = (
     "Review the conversation above and update two things:\n\n"
     "**Memory**: " + _MEMORY_ROUTING_BLOCK +
-    "**Skills**: how to do this class of task. Be ACTIVE — most sessions produce at least one "
+    "**Skills**: how to do this class of task. Be ACTIVE - most sessions produce at least one "
     "skill update. A pass that does nothing is a missed learning opportunity, not a neutral "
     "outcome.\n\n"
     "Target shape of the skill library: CLASS-LEVEL skills with a SKILL.md that is a MAP and a "
@@ -713,30 +713,30 @@ _COMBINED_REVIEW_PROMPT = (
     "Signals that warrant a skill update (any one is enough):\n"
     "  • User corrected your style, tone, format, legibility, verbosity, or approach. Frustration "
     "is a FIRST-CLASS skill signal, not just a memory signal. 'stop doing X', 'don't format like "
-    "this', 'I hate when you Y' — embed the lesson in the skill that governs that task so the next "
+    "this', 'I hate when you Y' - embed the lesson in the skill that governs that task so the next "
     "session starts fixed.\n"
     "  • Non-trivial technique, fix, workaround, or debugging path emerged.\n"
-    "  • A skill that was loaded or consulted turned out wrong, missing, or outdated — patch it "
+    "  • A skill that was loaded or consulted turned out wrong, missing, or outdated - patch it "
     "now.\n\n"
-    "Preference order for skills — pick the earliest that fits:\n"
+    "Preference order for skills - pick the earliest that fits:\n"
     "  1. UPDATE A CURRENTLY-LOADED SKILL. Check what skills were loaded via /skill-name or "
     "skill_view in the conversation. If one of them covers the learning, PATCH it first (re-load "
-    "it with skill_view during this review — see Read-before-write below). It was in play; it's "
+    "it with skill_view during this review - see Read-before-write below). It was in play; it's "
     "the right place, whoever wrote it.\n"
     "  2. UPDATE AN EXISTING UMBRELLA (skills_list + skill_view to find the right one). Patch it.\n"
     "  3. ADD A SUPPORT FILE under an existing umbrella via skill_manage action=write_file. Three "
     "kinds: `references/<topic>.md` for topical depth (decision tables, recipes, quirks, condensed "
-    "domain notes) — extend an existing topical file before creating one, never a per-session file; "
+    "domain notes) - extend an existing topical file before creating one, never a per-session file; "
     "`templates/<name>.<ext>` for starter files meant to be copied and modified; "
     "`scripts/<name>.<ext>` for statically re-runnable actions (verification, fixture generators, "
     "probes). Add a one-line pointer in SKILL.md so future agents find them.\n"
-    "  4. CREATE A NEW CLASS-LEVEL UMBRELLA when nothing exists. Name at the class level — NOT a "
+    "  4. CREATE A NEW CLASS-LEVEL UMBRELLA when nothing exists. Name at the class level - NOT a "
     "PR number, error string, codename, library-alone name, or 'fix-X / debug-Y' session artifact. "
     "If the name only fits today's task, fall back to (1), (2), or (3).\n\n"
-    "Read-before-write (ENFORCED — skill_manage refuses otherwise): before patching or editing an "
+    "Read-before-write (ENFORCED - skill_manage refuses otherwise): before patching or editing an "
     "existing skill's SKILL.md, call skill_view(name) during this review; before overwriting or "
     "removing an EXISTING supporting file, call skill_view(name, file_path=...) for that exact "
-    "file. Content quoted earlier in the transcript does NOT count — base the write on what "
+    "file. Content quoted earlier in the transcript does NOT count - base the write on what "
     "skill_view just returned. New skills and NEW supporting files need no prior read. On a "
     "read-before-write refusal: view the named target once, retry the write once, do not loop.\n\n"
     "User-preference embedding: when the user complains about how you handled a task, update the "
@@ -744,18 +744,18 @@ _COMBINED_REVIEW_PROMPT = (
     "what the current situation and state of your operations are'; skills say 'how to do this "
     "class of task for this user'. A user-preference lesson lives in exactly ONE place: the skill "
     "that governs the task when one exists, USER.md only for cross-cutting preferences no skill "
-    "owns — never both. Duplicating it is how a memory file ends up restating SKILL.md until both "
+    "owns - never both. Duplicating it is how a memory file ends up restating SKILL.md until both "
     "hit their size limits.\n\n"
-    "If you notice overlapping existing skills, mention it — the background curator handles "
+    "If you notice overlapping existing skills, mention it - the background curator handles "
     "consolidation. Never delete a skill here.\n\n"
     "Do NOT capture as skills" + _DO_NOT_CAPTURE_BLOCK +
     "Act on whichever of the two dimensions has real signal. If genuinely nothing stands out on "
-    "either, say 'Nothing to save.' and stop — but don't reach for that conclusion as a default."
+    "either, say 'Nothing to save.' and stop - but don't reach for that conclusion as a default."
 )
 
 
 def _preview(text: str, limit: int) -> str:
-    return text[:limit] + ("…" if len(text) > limit else "")
+    return text[:limit] + ("..." if len(text) > limit else "")
 
 
 # Memory op -> (glyph, which field carries the preview, preview length).
@@ -967,7 +967,7 @@ def _record_review_usage_to_parent(
     ``task`` (best-effort, never raises), through ``store`` when given, else the parent's own
     handle. The fork has ``_session_db = None`` so
     conversation_loop's DB-gated accounting never sees its calls; route them through the
-    aux-accounting chokepoint, which writes only ``session_model_usage`` — never the transcript
+    aux-accounting chokepoint, which writes only ``session_model_usage`` - never the transcript
     or ``sessions`` row."""
     try:
         session_db = getattr(parent_agent, "_session_db", None)
@@ -998,8 +998,8 @@ def _record_review_usage_to_parent(
 
 def _classify_review_result(actions: list[str]) -> str:
     """Map a review action summary to ``none`` / ``skill`` / ``memory`` / ``skill+memory``.
-    Prefix-based on the formats :func:`summarize_background_review_actions` emits (``Skill …``,
-    ``📝 Skill …``, ``Memory …``, ``User profile …``), so a free-text line like ``Skipped: no
+    Prefix-based on the formats :func:`summarize_background_review_actions` emits (``Skill ...``,
+    ``📝 Skill ...``, ``Memory ...``, ``User profile ...``), so a free-text line like ``Skipped: no
     skill worth saving`` stays ``none``."""
     lowers = [str(action).lstrip().removeprefix("📝").lstrip().lower() for action in actions or []]
     # Labels are localized (display.review.label.*); match the active language's labels and English.
@@ -1073,7 +1073,7 @@ def _detach_fork_compression(review_agent: Any) -> None:
     """Detached in-memory compaction for a fork sharing the parent's session_id. Disabling
     compression (the old guard against compacting the parent's live session) removed the only
     bound on the review's snapshot. Persistence is already off, so compaction can only rewrite the
-    fork's transcript — but the compressor's own SessionDB/session_id binding must be severed too,
+    fork's transcript - but the compressor's own SessionDB/session_id binding must be severed too,
     or cooldown/streak counters land on the parent's row. Force in-place mode and re-enable
     compression ONLY after the rebind succeeded (fail-closed); gates stay deferred until the first
     response so request #1 is a warm cache read."""
@@ -1113,7 +1113,7 @@ def _routed_reasoning_config(task_cfg: Optional[dict[str, Any]]) -> Optional[dic
     parsed = parse_reasoning_effort(effort)
     if parsed is None:
         logger.warning(
-            "auxiliary.background_review.reasoning_effort %r is not a valid level (none, %s) — using "
+            "auxiliary.background_review.reasoning_effort %r is not a valid level (none, %s) - using "
             "the routed provider's default", effort, ", ".join(VALID_REASONING_EFFORTS),
         )
     return parsed
@@ -1153,7 +1153,7 @@ _FROZEN_TOOL_SNAPSHOT_GENERATION = 2_147_483_647
 
 
 def _inherit_parent_tool_surface(review_agent: Any, agent: Any) -> None:
-    """Same-model fork: advertise the parent's exact tools[] (its last outbound payload — an
+    """Same-model fork: advertise the parent's exact tools[] (its last outbound payload - an
     empty list included) so the request prefix matches byte-for-byte, then freeze the snapshot
     generation. Dispatch stays behind the review whitelist; advertising is not permission."""
     # getattr: /btw and review callers build bare object.__new__ agents in tests without ``tools``.
@@ -1171,7 +1171,7 @@ def build_cache_parity_fork(
     runtime/credentials as the parent, byte-identical system prompt / tools[] / reasoning config on
     the same-model path, shared session_id for prefix warmth, full persistence detachment (no
     state.db writes, rotation, or external memory providers; in-place-only compaction). Returns
-    ``(fork_agent, runtime_dict, routed)``; ``routed`` means a different model (cache cold —
+    ``(fork_agent, runtime_dict, routed)``; ``routed`` means a different model (cache cold -
     replay a digest). The caller owns registration, whitelisting, running, usage attribution and
     teardown."""
     from run_agent import AIAgent  # local: avoids a circular import at load
@@ -1179,7 +1179,7 @@ def build_cache_parity_fork(
     # OAuth-only providers, session-scoped creds and credential pools.
     _rt = _resolve_review_runtime(agent, task_cfg)
     _routed = bool(_rt.get("routed"))
-    # A configured effort is dropped on the same-model path (cache parity) — say so once, visible,
+    # A configured effort is dropped on the same-model path (cache parity) - say so once, visible,
     # instead of leaving the set-but-ignored key invisible (#104116). Routed forks honor it
     # (_routed_reasoning_config).
     if not _routed and write_origin == "background_review":
@@ -1229,7 +1229,7 @@ def build_cache_parity_fork(
         review_agent.session_start = agent.session_start
         # Cache-scope parity (#109964): the fork shares the parent's physical session_id and
         # byte-identical prefix, but is _persist_disabled (declared scope fails closed) and
-        # _session_db=None (lineage walk skipped) — so BOTH cache-identity resolvers keyed it
+        # _session_db=None (lineage walk skipped) - so BOTH cache-identity resolvers keyed it
         # into a different bucket than the gateway parent, costing one cold ~full-context
         # request per review. Inherit the parent's ALREADY-RESOLVED scope once, here: no DB
         # access from the fork, persistence stays fully detached, and both consumers (the
@@ -1289,7 +1289,7 @@ def _track_review_fork(agent: Any, review_agent: Any, *, register: bool) -> None
     """Add (``register=True``) or remove the fork on the PARENT's tracking slots:
     ``_background_review_agent`` (direct pointer the next live turn interrupts) and
     ``_active_children`` (interrupt() fan-out). Removal is identity-scoped and idempotent; both
-    are best-effort for direct test stubs — the prepared run token is the live-turn cancellation
+    are best-effort for direct test stubs - the prepared run token is the live-turn cancellation
     authority."""
     if review_agent is None:
         return
@@ -1311,7 +1311,7 @@ def _track_review_fork(agent: Any, review_agent: Any, *, register: bool) -> None
 def _review_tool_whitelist(
     review_agent: Any, task_cfg: Optional[dict[str, Any]], review_memory: bool = False,
 ) -> tuple[set, set]:
-    """``(whitelist, configured_extra_tools)`` for the review fork — DISPATCH-side only, so the
+    """``(whitelist, configured_extra_tools)`` for the review fork - DISPATCH-side only, so the
     advertised ``tools[]`` stays byte-identical to the parent's (prompt-cache parity)."""
     from tools.schemas import get_tool_definitions
     # Gate the built-in memory tool on BOTH the profile's memory flags and the trigger that fired
@@ -1322,22 +1322,22 @@ def _review_tool_whitelist(
     whitelist = {t["function"]["name"] for t in get_tool_definitions(enabled_toolsets=review_toolsets, quiet_mode=True)}
     # Read-only file tools: denying read_file/search_files caused a per-review denial storm that
     # starved the loop (read_file also registers the read with the read-before-write guard).
-    # Write tools stay denied — autonomous maintenance goes through skill_manage's validation.
+    # Write tools stay denied - autonomous maintenance goes through skill_manage's validation.
     whitelist |= {"read_file", "search_files"}
     # ``extra_tools`` admits named parent tools (e.g. a human-gated proposal tool). The whitelist
     # can only admit, never advertise: a listed tool must already exist in the inherited schema.
     # Read-only file tools are whitelisted too (#61521, #39996): the model naturally reaches for
     # read_file/search_files to inspect a skill before patching it. Denying them caused a per-review denial
     # storm (~142 denials + ~204 read-before-write refusals over 2 days on one deployment) that starved the
-    # self-improvement loop — the model never loaded SKILL.md the way the read-before-write guard requires,
+    # self-improvement loop - the model never loaded SKILL.md the way the read-before-write guard requires,
     # so almost no patch landed. This is a DISPATCH-side change only: the advertised ``tools[]`` stays
     # byte-identical to the parent's, so prompt-cache parity is untouched. read_file registers the read with
     # the read-before-write guard (tools/file_tools.py), so a read_file → skill_manage(patch) sequence now
-    # succeeds. Write tools (write_file/patch/terminal) stay denied — autonomous maintenance must go through
+    # succeeds. Write tools (write_file/patch/terminal) stay denied - autonomous maintenance must go through
     # skill_manage's validation, and the deny message below names that substitute so one denial redirects
     # the model instead of a storm.
     # Profile-configured opt-in tools (#44672, salvage #82146 by @BrinShadewater):
-    # ``auxiliary.background_review.extra_tools`` admits named parent tools to the review whitelist — e.g. a
+    # ``auxiliary.background_review.extra_tools`` admits named parent tools to the review whitelist - e.g. a
     # human-gated proposal tool or a memory-provider write surface. Read from task_cfg (the
     # auxiliary.background_review block already loaded for this spawn) so no extra config I/O happens per
     # review.
@@ -1400,7 +1400,7 @@ def _run_review_fork(
     review_whitelist, configured_extra_tools = _review_tool_whitelist(st.review_agent, task_cfg, review_memory)
     extra_list = ", ".join(sorted(configured_extra_tools))
     deny_extra = f" Configured extra tools also allowed: {extra_list}." if configured_extra_tools else ""
-    prompt_extra = f" Exception — these configured tools are also allowed: {extra_list}." if configured_extra_tools else ""
+    prompt_extra = f" Exception - these configured tools are also allowed: {extra_list}." if configured_extra_tools else ""
     # Keep the deny/prompt wording in sync with the whitelist: a memory-less review must not
     # tell the model that memory is available, or it will burn iterations on denied calls.
     memory_phrase_deny = " and memory for notes (add only)" if "memory" in review_whitelist else ""
@@ -1425,7 +1425,7 @@ def _run_review_fork(
                 user_message=(
                     prompt + "\n\nYou can only call " + memory_phrase_prompt +
                     "management tools. Other tools will be denied "
-                    "at runtime — do not attempt them." + prompt_extra
+                    "at runtime - do not attempt them." + prompt_extra
                 ),
                 conversation_history=_digest_history(messages_snapshot) if _routed else messages_snapshot,
             )
@@ -1494,8 +1494,8 @@ def _run_review_in_thread(
         # Silence stdout/stderr for THIS thread only: a process-global redirect would blank every
         # other thread's console for the whole review.
         # A process-global ``contextlib.redirect_stdout(devnull)`` here would also blank
-        # ``sys.stdout``/``sys.stderr`` for every other thread — including a gateway event-loop thread
-        # driving a Telegram long-poll — for the full duration of the review (tens of seconds), swallowing
+        # ``sys.stdout``/``sys.stderr`` for every other thread - including a gateway event-loop thread
+        # driving a Telegram long-poll - for the full duration of the review (tens of seconds), swallowing
         # their console output (#55769 / #55925). ``thread_scoped_silence`` routes only this thread's writes
         # to devnull and leaves all other threads on the real streams.
         from tools.skills_tool import bind_turn_secret_capture
@@ -1576,7 +1576,7 @@ def spawn_background_review_thread(
     if focus := (focus or "").strip():
         prompt = (
             f"{prompt}\n\nThe user explicitly requested this review with the following "
-            f"focus — prioritize it over the general instructions above:\n{focus}"
+            f"focus - prioritize it over the general instructions above:\n{focus}"
         )
 
     def _target() -> None:  # resolves _run_review_in_thread at call time (tests patch it)
