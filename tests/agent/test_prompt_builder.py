@@ -1165,11 +1165,15 @@ class TestNestedAgentsMdIndex:
         self._write(root, "a/AGENTS.md", "\n\n# Heading wins over this line\nsecond line")
         self._write(root, "b/AGENTS.md", "\nFirst line is the purpose.\n# a later heading loses")
         self._write(root, "c/AGENTS.md", "x" * 400)
+        # Frontmatter is metadata, not a purpose: the heading below it is the line to show.
+        self._write(root, "d/AGENTS.md", "---\nname: package-d\n---\n# Frontmatter heading\n")
         result = build_context_files_prompt(cwd=str(root), skip_soul=True)
         assert "- a/AGENTS.md \u2014 Heading wins over this line" in result
         assert "- b/AGENTS.md \u2014 First line is the purpose." in result
         assert "- c/AGENTS.md \u2014 " + "x" * 120 in result  # hard-capped, one line
         assert "- c/AGENTS.md \u2014 " + "x" * 121 not in result
+        assert "- d/AGENTS.md \u2014 Frontmatter heading" in result
+        assert "name: package-d" not in result
 
     def test_order_is_deterministic_and_shallowest_first(self, tmp_path):
         root = self._repo(tmp_path)
