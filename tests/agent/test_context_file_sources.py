@@ -113,3 +113,26 @@ def test_truncation_marker_names_the_omitted_sections_only():
     marker = out[out.index("[...truncated"):out.index("]", out.index("[...truncated"))]
     assert "Lost section; Lost subsection" in marker
     assert "Kept head" not in marker and "Kept tail" not in marker and "shell comment" not in marker
+
+
+def test_nested_agents_md_files_are_listed_with_their_package_label(project, monkeypatch, tmp_path_factory):
+    """The manifest must enumerate the same nested files the prompt now loads — a repository that
+    documents each package — and report which of them the nested byte cap shortened."""
+    import os
+
+    monkeypatch.setattr("hermes_cli.config.load_config_readonly",
+                        lambda: {"context_files": {"nested_depth": 3, "nested_max_files": 12, "nested_max_bytes": 48}})
+    (project / "pkg").mkdir()
+    (project / "pkg" / "AGENTS.md").write_text("pkg rules")
+    (project / "big").mkdir()
+    (project / "big" / "AGENTS.md").write_text("HEAD\n" + "line\n" * 40)
+    home = tmp_path_factory.mktemp("home")
+
+    sources = _by_label(list_context_file_sources(cwd=str(project), home_override=home))
+    prompt = build_context_files_prompt(cwd=str(project), home_override=home)
+
+    assert sources[os.path.join("pkg", "AGENTS.md")]["status"] == "loaded"
+    assert "pkg rules" in prompt
+    assert sources[os.path.join("big", "AGENTS.md")]["status"] == "capped"
+    assert sources[os.path.join("big", "AGENTS.md")]["loaded"] is True
+    assert "context_files.nested_max_bytes" in prompt
