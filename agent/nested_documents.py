@@ -65,7 +65,7 @@ def _agents_md_frontmatter(head: str) -> dict[str, Any]:
 
     ``skill_utils.parse_frontmatter`` fits the common case but degrades to ``key: value`` line splitting
     on bad YAML, which would put a half-parsed ``description: [unclosed`` on the index line. A document
-    whose metadata cannot be parsed is described by its heading instead - never by a parse artifact, and
+    whose metadata cannot be parsed is described by its heading instead — never by a parse artifact, and
     never by raising into the prompt build.
     """
     text = head.lstrip("\ufeff")
@@ -86,7 +86,7 @@ def _agents_md_frontmatter(head: str) -> dict[str, Any]:
 def _agents_md_purpose(head: str, fields: Optional[dict[str, Any]] = None) -> str:
     """What the index shows for a document: its declared description, else its first heading or line.
 
-    A ``description`` in the front matter is used VERBATIM and uncapped - the author wrote that sentence
+    A ``description`` in the front matter is used VERBATIM and uncapped — the author wrote that sentence
     to say what the document is for, and a 120-character cut would drop the half that says when to read
     it. The cap stays for documents that declare nothing, where the heading is arbitrary prose. Declared
     ``skills`` ride along so a reader sees which skills the document maps without opening it.
@@ -116,7 +116,7 @@ def _nested_prune_names() -> frozenset:
 
 
 def _git_ignored_paths(root: Path, paths: list[Path]) -> set[Path]:
-    """The subset of *paths* git ignores, by git's own rules - never a second ignore matcher.
+    """The subset of *paths* git ignores, by git's own rules — never a second ignore matcher.
 
     ``-c core.fsmonitor=false`` is the same override ``tools/file_operations_search.py`` uses: git
     would otherwise run whatever program the searched repo's own config names. One batched call; a
