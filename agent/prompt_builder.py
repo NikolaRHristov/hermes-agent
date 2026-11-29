@@ -52,7 +52,7 @@ def _get_context_file_read_timeout() -> float:
 
 
 def _read_text_with_timeout(
-    path: Path, timeout: Optional[float] = None, encoding: str = "utf-8-sig"
+    path: Path, timeout: Optional[float] = None, encoding: str = "utf-8-sig", max_bytes: Optional[int] = None
 ) -> Optional[str]:
     """``path.read_text()`` on a daemon thread so a slow file can't stall startup.
 
@@ -60,6 +60,9 @@ def _read_text_with_timeout(
     the orphaned reader thread finishes on its own). Read errors propagate to
     the caller exactly as a direct ``read_text`` would, so existing
     ``try/except`` handling at each site is unchanged.
+
+    *max_bytes* stops at the head of the file: a nested document contributes one purpose line to the
+    prompt, so reading its body would spend on every turn text no one asked to see.
     """
     if timeout is None:
         timeout = _get_context_file_read_timeout()
@@ -67,7 +70,11 @@ def _read_text_with_timeout(
 
     def _reader() -> None:
         try:
-            result.put((True, path.read_text(encoding=encoding)))
+            if max_bytes is None:
+                result.put((True, path.read_text(encoding=encoding)))
+            else:
+                with path.open("rb") as handle:  # head only: one line is all the index carries
+                    result.put((True, handle.read(max_bytes).decode(encoding, "ignore")))
         except Exception as exc:  # re-raised on the caller thread
             result.put((False, exc))
 
@@ -1573,12 +1580,14 @@ def load_soul_md(context_length: Optional[int] = None, home_override: Path | Non
         return None
 
 
-def _read_context_file(path: Path, root: Optional[Path] = None) -> Optional[str]:
+def _read_context_file(path: Path, root: Optional[Path] = None, max_bytes: Optional[int] = None) -> Optional[str]:
     """Stripped text of *path*; "" when missing, empty or unreadable (logged at debug).
 
     With *root* (the resolved project root the file was discovered under), a file whose resolved target
     leaves *root* or hits the read deny-list is skipped: the policy subdirectory hints apply. That refusal
-    returns None, so ``/context`` can tell it apart from a read failure."""
+    returns None, so ``/context`` can tell it apart from a read failure. *max_bytes* reads only the head
+    of the file — what a nested document contributes is its purpose line, never its body.
+    """
     if not path.exists():
         return ""
     if root is not None:
@@ -1589,7 +1598,7 @@ def _read_context_file(path: Path, root: Optional[Path] = None) -> Optional[str]
             return None
         path = target  # read the vetted target, not the link, so a swap between check and read is harmless
     try:
-        return (_read_text_with_timeout(path) or "").strip()
+        return (_read_text_with_timeout(path, max_bytes=max_bytes) or "").strip()
     except Exception as e:
         logger.debug("Could not read %s: %s", path, e)
         return ""
@@ -1612,15 +1621,15 @@ class _ContextCandidate(NamedTuple):
     """One context file the discovery walk considered.
 
     ``content`` is None when containment refused the file (``_read_context_file``), "" when it is
-    missing, empty or unreadable; neither is ever loaded. *capped* marks a nested file the
-    ``context_files.nested_max_bytes`` limit shortened, so ``/context`` can report it as truncated
-    instead of re-deriving that from the rendered prompt.
+    missing, empty or unreadable; neither is ever loaded. *indexed* marks a nested AGENTS.md-family
+    document, whose ``content`` is its purpose line rather than its body: the prompt lists the path so
+    a session can read the file its work touches, and never carries the document itself.
     """
 
     label: str
     path: Path
     content: Optional[str]
-    capped: bool = False
+    indexed: bool = False
 
 
 _AGENTS_FILE_NAMES = ("AGENTS.override.md", "AGENTS.md", "agents.md")
@@ -1688,10 +1697,8 @@ def _git_ignored_paths(root: Path, paths: list[Path]) -> set[Path]:
 def _nested_agents_md_directories(root: Path) -> list[Path]:
     """Directories below *root* that hold an AGENTS.md-family file, ordered by depth then path.
 
-    A session that starts AT the git root — every managed kanban worker's cwd — otherwise sees only
-    the root file, so a repository that documents each package hands that session none of its
-    per-package guidance. Bounded by ``context_files`` and pruned before descending: the walk is the
-    cost the limits exist to cap.
+    These are the documents a root session's index lists (``_nested_agents_md_index``). Bounded by
+    ``context_files`` and pruned before descending: the walk is the cost the limits exist to cap.
     """
     depth, max_files, _ = _nested_context_limits()
     if depth <= 0:
@@ -1720,54 +1727,84 @@ def _nested_prune_names() -> frozenset:
     return SEARCH_PRUNE_DIR_NAMES | {"Target"}
 
 
-def _cap_nested_context(content: str, path: Path, label: str, max_bytes: int) -> str:
-    """Cut a nested file to *max_bytes* of UTF-8 and say where the rest is.
+_NESTED_PURPOSE_MAX_CHARS = 120
 
-    Per file, not per chain: a package document is a slice of the project, and one deep directory
-    must not spend the budget every other document shares. The note stays in the prompt because a
-    silently shortened document reads as a complete one.
+
+def _agents_md_purpose(head: str) -> str:
+    """First markdown heading of *head*, else its first non-empty line: one line, capped.
+
+    This is the only part of a nested document that reaches the prompt, so it is flattened to one line
+    — a heading carrying a newline would open a section of its own. Frontmatter and a leading HTML
+    comment (``<!-- pkg/AGENTS.md -->``) are skipped: they say nothing about what the document is for.
     """
-    encoded = content.encode("utf-8")
-    head = encoded[:max_bytes]
-    if b"\n" in head:  # drop the partial line (and character) a byte slice can leave behind
-        head = head[: head.rfind(b"\n") + 1]
-    note = (f"\n\n[...truncated {label}: kept the first {len(head)} of {len(encoded)} bytes "
-            f"(context_files.nested_max_bytes = {max_bytes}). Read the rest with the read_file tool: {path}]")
-    return head.decode("utf-8", "ignore").rstrip() + note
+    for line in head.splitlines():
+        text = line.strip()
+        if not text or text == "---" or (text.startswith("<!--") and text.endswith("-->")):
+            continue
+        return (text.lstrip("#").strip() if text.startswith("#") else text)[:_NESTED_PURPOSE_MAX_CHARS]
+    return ""
+
+
+def _nested_agents_md_index(cwd_path: Path) -> list[tuple[str, str]]:
+    """``(relpath, purpose)`` for each nested AGENTS.md-family document under the git root.
+
+    The index replaces the bodies: inlining them cost a repository that documents each package a
+    151 KB system prompt (twelve documents, up from ~89 KB) re-paid on every turn, and the sessions
+    that paid never opened one. Only a session whose cwd IS the root gets the index — a session inside
+    a package already has the chain down to it, and listing its siblings is the same waste one level
+    in. ``context_files.nested_max_bytes`` now bounds the head read behind each purpose line.
+    """
+    current = cwd_path.resolve()
+    root = _find_git_root(current)
+    if root is None or current != root:
+        return []
+    max_bytes = _nested_context_limits()[2]
+    index: list[tuple[str, str]] = []
+    for directory in _nested_agents_md_directories(root):
+        project_root = _project_root(current, directory)
+        for name in _AGENTS_FILE_NAMES:
+            candidate = directory / name
+            if not _exists_or_denied(candidate):
+                continue
+            head = _read_context_file(candidate, project_root, max_bytes)
+            if not head:
+                continue  # refused by containment, or empty: the next name in the directory wins
+            purpose = _agents_md_purpose(head)
+            if _scan_for_threats(purpose, scope="context"):  # this line enters the prompt; the body does not
+                logger.warning("Nested context file %s: purpose line blocked by the injection scan", candidate)
+                purpose = "[BLOCKED: purpose line matched a prompt-injection pattern]"
+            index.append((os.path.relpath(candidate, root), purpose))
+            break
+    return index
 
 
 def _agents_md_directory_chain(cwd_path: Path) -> list[Path]:
     """Directories to check for AGENTS.md: git root first, cwd last (deeper = precedence); cwd only
     without a root.
 
-    A cwd AT the root continues into the nested directories below it (``_nested_agents_md_directories``),
-    so a session launched at the top of a self-documenting repository receives the same per-package
-    documents a session launched in that package does.
+    A cwd AT the root stops there: the documents below it are listed as an index
+    (``_nested_agents_md_index``) instead of loaded, so the prompt carries a path and a purpose for
+    each rather than a body nobody asked for.
     """
     current = cwd_path.resolve()
     root = _find_git_root(current)
     if root is None or not current.is_relative_to(root):
         return [current]
     if root == current:
-        return [root, *_nested_agents_md_directories(root)]
+        return [root]
     parts = current.relative_to(root).parts
     return [root] + [root.joinpath(*parts[: i + 1]) for i in range(len(parts))]
 
 
 def _agents_md_candidates(cwd_path: Path) -> list[_ContextCandidate]:
     """AGENTS.md chain from git root down to cwd; per directory the first NON-EMPTY of ``AGENTS.override.md`` /
-    ``AGENTS.md`` / ``agents.md`` wins (empty or unreadable files are listed but fall through).
-
-    Files the nested walk found are cut to ``context_files.nested_max_bytes``; the ancestor chain of a
-    cwd below the root keeps its historical, uncapped behaviour.
+    ``AGENTS.md`` / ``agents.md`` wins (empty or unreadable files are listed but fall through). The
+    nested documents below a cwd AT the root follow as ``indexed`` candidates: their content is the
+    purpose line the prompt lists, and their bodies never enter the prompt.
     """
     cwd_resolved = cwd_path.resolve()
-    chain = _agents_md_directory_chain(cwd_resolved)
-    root = _find_git_root(cwd_resolved)
-    nested = set(chain[1:]) if root is not None and root == cwd_resolved else set()
-    max_bytes = _nested_context_limits()[2]
     found: list[_ContextCandidate] = []
-    for directory in chain:
+    for directory in _agents_md_directory_chain(cwd_resolved):
         project_root = _project_root(cwd_resolved, directory)
         for name in _AGENTS_FILE_NAMES:
             candidate = directory / name
@@ -1775,12 +1812,11 @@ def _agents_md_candidates(cwd_path: Path) -> list[_ContextCandidate]:
                 continue
             content = _read_context_file(candidate, project_root)
             label = name if directory == cwd_resolved else os.path.relpath(candidate, cwd_resolved)
-            capped = bool(content) and directory in nested and len(content.encode("utf-8")) > max_bytes
-            if content and capped:
-                content = _cap_nested_context(content, candidate, label, max_bytes)
-            found.append(_ContextCandidate(label, candidate, content, capped))
+            found.append(_ContextCandidate(label, candidate, content))
             if content:
                 break  # first name match wins per directory
+    found.extend(_ContextCandidate(relpath, cwd_resolved / relpath, purpose, indexed=True)
+                 for relpath, purpose in _nested_agents_md_index(cwd_resolved))
     return found
 
 
@@ -1822,10 +1858,10 @@ _CONTEXT_FILE_CANDIDATES = {
 
 
 def discover_context_files(cwd_path: Path) -> list[tuple[str, str, Path, Optional[str], bool]]:
-    """Every project-context file on disk as ``(kind, label, path, content, capped)`` in priority order.
+    """Every project-context file on disk as ``(kind, label, path, content, indexed)`` in priority order.
     ``content == ""`` means empty or unreadable, ``None`` refused by containment; neither is ever loaded,
-    and *capped* says the nested byte limit shortened what the prompt receives."""
-    return [(kind, candidate.label, candidate.path, candidate.content, candidate.capped)
+    and *indexed* says the prompt carries this file's purpose line rather than its body."""
+    return [(kind, candidate.label, candidate.path, candidate.content, candidate.indexed)
             for kind, finder in _CONTEXT_FILE_CANDIDATES.items() for candidate in finder(cwd_path)]
 
 
@@ -1860,25 +1896,40 @@ def _load_hermes_md(cwd_path: Path, context_length: Optional[int] = None) -> str
     return ""
 
 
+def _nested_index_section(bullets: list[str]) -> str:
+    """The nested documents as ONE index section: path and purpose per file, never a body."""
+    return "\n".join([
+        "## Nested project documents", "",
+        "These documents exist under the repository root. Read the one your work touches "
+        "(`read_file <path>`) instead of guessing its conventions:", "",
+        *bullets,
+    ])
+
+
 def _load_agents_md(cwd_path: Path, context_length: Optional[int] = None) -> str:
-    """AGENTS.md — merged directory chain from git root down to cwd.
+    """AGENTS.md — merged directory chain from git root down to cwd, then the nested index.
 
     Each directory on the chain (see ``_agents_md_candidates``) contributes its ``AGENTS.override.md`` /
     ``AGENTS.md`` / ``agents.md`` (first name wins per directory) as its own provenance-labelled section.
     ``AGENTS.override.md`` wins over ``AGENTS.md`` so a developer can keep a personal, typically-gitignored
     override next to the committed project instructions without editing the tracked file (same convention as
     earendil-works/pi#7681). Identical content encountered again further down the chain (copied or symlinked
-    files) is deduplicated. A cwd AT the git root also contributes the nested directories below it
-    (bounded by ``context_files``), so a session that starts at the top of a self-documenting repository
-    receives its per-package documents instead of only the root file. With a single match — the common case, and always the case outside a git repo —
+    files) is deduplicated. The nested documents below a cwd AT the root arrive as one index — path and
+    purpose, never the body — because a session that pays for every package document on every turn reads
+    none of them. With a single match — the common case, and always the case outside a git repo —
     output is identical to the historical single-file behavior.
     """
     sections: list[str] = []
     seen_content: set = set()
-    for label, candidate, content, _capped in _agents_md_candidates(cwd_path):
-        if content and content not in seen_content:  # else: empty, or an identical copy along the chain
+    index: list[str] = []
+    for label, candidate, content, indexed in _agents_md_candidates(cwd_path):
+        if indexed:
+            index.append(f"- {label} — {content}" if content else f"- {label}")
+        elif content and content not in seen_content:  # else: empty, or an identical copy along the chain
             seen_content.add(content)
             sections.append(_context_section(content, label, label, candidate, context_length))
+    if index:
+        sections.append(_nested_index_section(index))
     if len(sections) <= 1:
         return sections[0] if sections else ""
     # Per-file budgets applied above; also cap the merged chain so a deep monorepo can't multiply the budget.

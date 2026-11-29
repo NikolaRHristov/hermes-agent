@@ -562,10 +562,11 @@ does exist, such as source URLs, issue ids, or manual review steps.
 
 A card's worker runs the `kanban` surface, which inherits the interactive (`tui`) policy. For the
 card's workspace directory it gets what `hermes --tui --in <workspace>` would get there: the same
-toolsets (including `project`), the same project context files — including the nested `AGENTS.md`
-documents a repository keeps beside its packages — `SOUL.md`, memory, and the coding posture when
-the profile is on `agent.coding_context: focus`. A repository that documents itself per package is
-therefore readable by the worker without the card restating any of it.
+toolsets (including `project`), the same project context files — the root `AGENTS.md` in full, plus an
+index of the nested `AGENTS.md` documents a repository keeps beside its packages, each read on demand —
+`SOUL.md`, memory, and the coding posture when the profile is on `agent.coding_context: focus`. A
+repository that documents itself per package is therefore readable by the worker without the card
+restating any of it, and without every package document riding on every turn.
 
 Two differences are deliberate and stay:
 

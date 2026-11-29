@@ -14,7 +14,7 @@ Hermes Agent automatically discovers and loads context files that shape how it b
 |------|---------|-----------| 
 | **.hermes.md** / **HERMES.md** | Project instructions (highest priority) | Walks to git root |
 | **AGENTS.override.md** | Personal, per-directory override of AGENTS.md (typically gitignored) | CWD at startup + subdirectories progressively |
-| **AGENTS.md** | Project instructions, conventions, architecture | git root → CWD, nested directories under a CWD at the root, then subdirectories progressively |
+| **AGENTS.md** | Project instructions, conventions, architecture | git root → CWD; nested documents under a CWD at the root are listed as a lazy index, then subdirectories progressively |
 | **CLAUDE.md** | Claude Code context files (also detected) | CWD at startup + subdirectories progressively |
 | **SOUL.md** | Global personality and tone customization for this Hermes instance | `HERMES_HOME/SOUL.md` only |
 | **.cursorrules** | Cursor IDE coding conventions | CWD only |
@@ -49,24 +49,32 @@ Outside a git repository, only the working directory itself is checked — paren
 ### A session that starts at the git root
 
 When the working directory **is** the git root — a repository opened at its top level, and the way every
-managed Kanban worker starts — the chain continues into the directories below the root, so a repository
-that documents each package hands the session those documents too instead of only the root file:
+managed Kanban worker starts — the root file loads in full and the documents below it are listed as a
+**lazy index**: one line per file with its path and its purpose (the file's first heading, else its first
+non-empty line). Nothing reads those documents until the work touches one of them:
 
-```
-monorepo/                   (git root, cwd = monorepo/)
-├── AGENTS.md              ← Loaded first (repo-wide conventions)
-├── packages/api/AGENTS.md ← Loaded second (depth 1, then lexicographic)
-├── packages/web/AGENTS.md ← Loaded third
-└── tools/cli/AGENTS.md    ← Loaded after every depth-1 directory (depth 2)
+```text
+## Nested project documents
+
+These documents exist under the repository root. Read the one your work touches
+(`read_file <path>`) instead of guessing its conventions:
+
+- Package/Bake/AGENTS.md — compile-time specialisation: passes, units, emitters
+- Package/Site/AGENTS.md — the reading surface: Astro, Solid islands, copy
 ```
 
-The walk is bounded, so the system prompt stays a fixed, deterministic prefix:
+An index line costs a dozen tokens. Inlining the bodies instead cost a repository that documents 27
+packages a 151 KB system prompt — twelve documents, up from ~89 KB — that every turn re-paid, and the
+sessions that paid for it never opened one. The root file, which carries the repository's own rules, still
+loads in full; so does every ancestor on the chain of a working directory *below* the root.
+
+The walk is bounded, so the index stays a fixed, deterministic prefix:
 
 | `config.yaml` key | Default | Meaning |
 |---|---|---|
 | `context_files.nested_depth` | `3` | Deepest directory below the root that is inspected; `0` turns nested discovery off |
-| `context_files.nested_max_files` | `12` | Most nested files loaded, shallowest first |
-| `context_files.nested_max_bytes` | `8192` | Per-file byte cap for a nested file; a longer file keeps its head and a note naming the cap, its full size and the `read_file` path to the rest |
+| `context_files.nested_max_files` | `12` | Most nested documents listed, shallowest first |
+| `context_files.nested_max_bytes` | `8192` | Most of a document read to find its purpose line; no body is read at startup |
 
 Order is by path depth, then lexicographically, so two runs produce the same prompt. Directories git
 ignores, and the dependency/build trees the search tools already skip (`node_modules`, `vendor`, `target`,
@@ -156,7 +164,7 @@ Context files are loaded by `build_context_files_prompt()` in `agent/prompt_buil
 1. **Scan working directory** — checks for `.hermes.md` → `AGENTS.md` → `CLAUDE.md` → `.cursorrules` (first match wins)
 2. **Content is read** — each file is read as UTF-8 text. A file (or symlink) whose resolved target lies outside the project (the git root, else the working directory) or is on the file read deny-list is skipped. When that root is your home directory or above (a dotfiles repo at `$HOME`, or a session started in `$HOME`), the target must instead stay inside the file's own directory. Subdirectory context files follow the same rule, with the session's working directory as the root
 3. **Security scan** — content is checked for prompt injection patterns
-4. **Truncation** — files exceeding the character cap are head/tail truncated (70% head, 20% tail, with a marker in the middle). The cap is an explicit `context_file_max_chars` from config.yaml when set; otherwise it scales dynamically with the model's context window (floor 20,000 chars, ceiling 500,000). A nested file found by the root-session walk is capped separately at `context_files.nested_max_bytes` (8,192 bytes by default) and keeps a note pointing at the rest
+4. **Truncation** — files exceeding the character cap are head/tail truncated (70% head, 20% tail, with a marker in the middle). The cap is an explicit `context_file_max_chars` from config.yaml when set; otherwise it scales dynamically with the model's context window (floor 20,000 chars, ceiling 500,000). A nested document found by the root-session walk is not loaded at all: only the head `context_files.nested_max_bytes` (8,192 bytes by default) is read, to find the purpose line the index shows
 5. **Assembly** — all sections are combined under a `# Project Context` header
 6. **Injection** — the assembled content is added to the system prompt
 
@@ -275,3 +283,5 @@ For monorepos, put subdirectory-specific instructions in nested AGENTS.md files:
 - All endpoints need OpenAPI docstrings
 - Database models are in `models/`, schemas in `schemas/`
 ```
+
+At the top of a monorepo those files are listed by path and purpose and read on demand (see [A session that starts at the git root](#a-session-that-starts-at-the-git-root)); a session started inside `frontend/` loads `frontend/AGENTS.md` in full instead.
