@@ -50,8 +50,9 @@ Outside a git repository, only the working directory itself is checked — paren
 
 When the working directory **is** the git root — a repository opened at its top level, and the way every
 managed Kanban worker starts — the root file loads in full and the documents below it are listed as a
-**lazy index**: one line per file with its path and its purpose (the file's first heading, else its first
-non-empty line). Nothing reads those documents until the work touches one of them:
+**lazy index**: one line per file with its path and its purpose (the `description` its header declares, else
+the file's first heading, else its first non-empty line). Nothing reads those documents until the work
+touches one of them:
 
 ```text
 ## Nested project documents
@@ -59,8 +60,8 @@ non-empty line). Nothing reads those documents until the work touches one of the
 These documents exist under the repository root. Read the one your work touches
 (`read_file <path>`) instead of guessing its conventions:
 
-- Package/Bake/AGENTS.md — compile-time specialisation: passes, units, emitters
-- Package/Site/AGENTS.md — the reading surface: Astro, Solid islands, copy
+- Package/Bake/AGENTS.md — Compile-time specialisation: one normalised IR, passes that build it, units that emit, and the receipts that bind a build to its inputs. Open it before touching an emitter, a pass or the fingerprint discipline that lets a build claim its outputs. [skills: schema-driven-composition, source-of-truth-gates]
+- Package/Site/AGENTS.md — The reading surface: Astro, Solid islands, and the copy that ships with them. [skills: astro-site-development, website-doc-style-polish]
 ```
 
 An index line costs a dozen tokens. Inlining the bodies instead cost a repository that documents 27
@@ -81,6 +82,32 @@ ignores, and the dependency/build trees the search tools already skip (`node_mod
 `Target`, `build`, `dist`, …), are never walked, and a nested file must resolve inside the git root —
 a symlink pointing out of it is refused. A working directory *below* the root keeps the plain ancestor
 chain; nested discovery is a root-session feature.
+
+### Declared front matter
+
+An `AGENTS.md` may open with a YAML header. Three keys are read:
+
+```yaml
+---
+name: bake
+description: "Compile-time specialisation: one normalised IR, passes that build it, units that emit, and the receipts that bind a build to its inputs."
+skills: [schema-driven-composition, source-of-truth-gates]
+---
+```
+
+| Key | What Hermes does with it |
+|---|---|
+| `description` | Becomes the index line **verbatim and uncapped**: the author wrote one sentence to say what the document is for and when to read it, so it is not cut at 120 characters. The cap applies only to a document that declares nothing, where the first heading or line is shown instead |
+| `skills` | Rendered after the description as `[skills: a, b]`, so a reader sees which skills the document maps without opening it |
+| `name` | The document's slug. `/context` reports it; it is not injected into the prompt |
+
+The header itself is never injected: it is stripped from the body of every `AGENTS.md` Hermes loads — the
+root file and each ancestor on the chain — exactly as it is stripped before a nested document's purpose
+line is read. A document with no header is unchanged.
+
+A malformed header does not fail the session: it is ignored and the heading describes the document
+instead. Quote a `description` that contains `: ` (a plain scalar with a colon-space is not valid YAML),
+and a value YAML 1.1 reads as a boolean (`on`, `off`, `yes`) is ignored rather than shown.
 
 ### Progressive Subdirectory Discovery
 
