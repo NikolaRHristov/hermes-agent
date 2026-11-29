@@ -14,6 +14,15 @@ from types import SimpleNamespace
 
 import pytest
 
+from hermes_cli import _early_recovery
+
+# Importing the agent pulls ``agent.legacy_cli``, which at module scope asks whether an interrupted
+# ``hermes update`` left a marker in the checkout. That question is not this test's subject, and the
+# answer stats git metadata: a worktree's ``.git`` lives inside the primary checkout, where the
+# home-I/O guard refuses the read. Answer it before the import, so the comparison stays about
+# surfaces and the test runs anywhere the branch is checked out.
+_early_recovery.restore_interrupted_pull = lambda *_a, **_k: False
+
 # Imported at collection, before the home-I/O guard: ``policy.run_budget_seconds`` reads this module,
 # and its import chain loads hermes_bootstrap, which looks for a PM payload manifest on disk.
 import agent.agent_init
