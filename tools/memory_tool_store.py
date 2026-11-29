@@ -1,4 +1,4 @@
-"""MemoryStore - bounded, file-backed curated memory (MEMORY.md / USER.md).
+"""MemoryStore — bounded, file-backed curated memory (MEMORY.md / USER.md).
 Entries are joined by ``ENTRY_DELIMITER``; budgets are in chars (model-independent).
 Module state that tests monkeypatch (``get_memory_dir``, ``fcntl``/``msvcrt``) stays
 in ``tools.memory_tool`` and is read lazily."""
@@ -19,7 +19,7 @@ from tools.threat_patterns import first_threat_message as _first_threat_message
 logger = logging.getLogger("tools.memory_tool")
 
 # Block header prefixes rendered by _render_block; agent/conversation_compression.py
-# matches them to detect a leftover block for an emptied target - keep in lockstep.
+# matches them to detect a leftover block for an emptied target — keep in lockstep.
 MEMORY_BLOCK_HEADERS = {
     "memory": "MEMORY (your personal notes)", "user": "USER PROFILE (who the user is)"}
 
@@ -52,7 +52,7 @@ def _scan_memory_content(content: str) -> Optional[str]:
 # Why the last refusal/failure in this context happened, for the shared metric only (a closed name from
 # shared_metrics_contract.MEMORY_OP_FAILURE_CLASSES); never part of the result the model sees.
 FAILURE_CLASS: ContextVar[str] = ContextVar("memory_failure_class", default="other")
-_BACKUP_FAILED = " (BACKUP FAILED - file unchanged on disk)"
+_BACKUP_FAILED = " (BACKUP FAILED — file unchanged on disk)"
 
 
 def _error(message: str, failure_class: str, **extra) -> dict[str, Any]:
@@ -70,9 +70,9 @@ def _drift_error(path: Path, bak_path: str) -> dict[str, Any]:
     return _error((
         f"Refusing to write {path.name}: it holds an entry larger than the whole store's char limit, "
         f"i.e. free-form text written without § delimiters (the patch tool, a shell append, a manual "
-        f"edit). Rewriting it would lose that text. A snapshot was saved to {bak_path}. Resolve the drift first - "
+        f"edit). Rewriting it would lose that text. A snapshot was saved to {bak_path}. Resolve the drift first — "
         f"either rewrite the file as a clean §-delimited list of entries, or move the extra "
-        f"content out - then retry. This guard exists to prevent silent data loss (issue #26045)."
+        f"content out — then retry. This guard exists to prevent silent data loss (issue #26045)."
     ), "drift", drift_backup=bak_path, remediation=(
         "Open the .bak file, integrate the missing entries into the memory tool with one add op per entry via "
         f"memory(target='{_store_target(path.name)}', operations=[{{action: 'add', content: ...}}]), then remove or "
@@ -85,7 +85,7 @@ def _read_failed_error(path: Path) -> dict[str, Any]:
         f"Refusing to write {path.name}: the file exists on disk but could not be read right now "
         f"(temporarily locked by another program, a permission change, invalid/corrupt text encoding, "
         f"or a filesystem error). Treating an unreadable file as empty and saving would wipe existing "
-        f"memory, so the write is refused. Nothing was changed - retry in a moment.", "read_failed")
+        f"memory, so the write is refused. Nothing was changed — retry in a moment.", "read_failed")
 
 
 # Typography a model re-types differently from the stored entry: every quote/backtick -> "'",
@@ -114,7 +114,7 @@ def _substring_matches(entries: list[str], old_text: str) -> list[int]:
 
 def _find_unique_match(entries: list[str], old_text: str) -> tuple[Optional[int], bool]:
     """``(index, ambiguous)`` for entries matching *old_text*. A whole-entry
-    EXACT match (``old_text == entry``) takes absolute priority - substring
+    EXACT match (``old_text == entry``) takes absolute priority — substring
     matches are only considered when no entry equals *old_text*, so a short
     entry stays addressable even when its full text is contained inside a
     longer sibling entry (remove('test') vs '...tests pass...'). Exact-duplicate
@@ -186,7 +186,7 @@ def _stale_entry_message(entry: str) -> str:
             f"pending record has been preserved.")
 
 
-# Optional third value of an _apply closure: a dict merged into the success payload -
+# Optional third value of an _apply closure: a dict merged into the success payload —
 # e.g. the full text an entry-level replace overwrote, so a whole-entry write is never
 # silent about the loss (#117952). Same convention as _error(**extra).
 
@@ -225,7 +225,7 @@ class MemoryStore:
         (it says how to retry); past it a TERMINAL result so the model stops looping.
 
         Once the cap is exceeded, drop the retry instruction and return a TERMINAL result so the model stops
-        looping memory calls and proceeds to answer the user - a failed memory side effect must never block
+        looping memory calls and proceeds to answer the user — a failed memory side effect must never block
         the turn's reply (#42405).
         """
         self._consolidation_failures += 1
@@ -234,12 +234,12 @@ class MemoryStore:
         FAILURE_CLASS.set("retry_cap")
         return {"success": False, "done": True, "error": (
             f"Memory consolidation failed {self._consolidation_failures} times this turn. Stop retrying "
-            "memory calls - leave memory unchanged for now and continue with your reply to the user. "
+            "memory calls — leave memory unchanged for now and continue with your reply to the user. "
             "The fact can be saved in a later turn.")}
 
     def load_from_disk(self):
         """Load MEMORY.md / USER.md and capture the frozen system-prompt snapshot.
-        Threat hits are replaced by a ``[BLOCKED: ...]`` placeholder in the SNAPSHOT only;
+        Threat hits are replaced by a ``[BLOCKED: …]`` placeholder in the SNAPSHOT only;
         live lists keep the raw text so the user can see and remove poisoned entries
         (dropping them silently would hide the attack)."""
         from tools.threat_patterns import scan_for_threats
@@ -339,7 +339,7 @@ class MemoryStore:
 
     def _usage_pct(self, target: str, current: int) -> str:
         limit = self._char_limit(target)
-        return f"{min(100, int((current / limit) * 100)) if limit > 0 else 0}% - {current:,}/{limit:,} chars"
+        return f"{min(100, int((current / limit) * 100)) if limit > 0 else 0}% — {current:,}/{limit:,} chars"
 
     def _failure_with_entries(self, target: str, message: str) -> dict[str, Any]:
         """Over-budget consolidation failure carrying the live entries so the model can consolidate."""
@@ -354,7 +354,7 @@ class MemoryStore:
             f"Memory at {self._char_count(target):,}/{limit:,} chars; adding this entry ({len(content)} chars) "
             f"would exceed the limit by {over:,} chars. Retry as ONE 'operations' batch that "
             f"removes or shortens (patch) stale entries from current_entries below to free at least "
-            f"{over:,} chars AND adds this entry - the limit is checked only on the batch result."))
+            f"{over:,} chars AND adds this entry — the limit is checked only on the batch result."))
 
     def _batch_failure(self, target: str, message: str, failure_class: str,
                        closest_entries: Optional[list[str]] = None) -> dict[str, Any]:
@@ -372,10 +372,10 @@ class MemoryStore:
         or an error dict, then persist and return the success response. The reload aborts
         on an existing-but-unreadable file (even append-only ``add`` rewrites the whole
         file) and, unless *skip_drift*, refuses a write that adds or rewrites text while an
-        entry is over the whole-file limit (it may hold free text a flush would discard). Drift check and parse use the SAME raw snapshot -
+        entry is over the whole-file limit (it may hold free text a flush would discard). Drift check and parse use the SAME raw snapshot —
         a failed second read used to count as "no drift". The closure may return a
         third value, a dict merged into the success payload (``_error``'s ``**extra``
-        convention) - e.g. the full text a replace overwrote (#117952). ANY dict the closure
+        convention) — e.g. the full text a replace overwrote (#117952). ANY dict the closure
         returns is passed through verbatim and nothing is persisted: error dicts, or the
         success payload of a read-only closure (``resolve_entry``, ``resolve_batch_entries``)."""
         from tools.hosted_tool_policy import host_feature_enabled
@@ -432,13 +432,13 @@ class MemoryStore:
                 return self._add_overflow(target, content, limit)
             return entries + [content], "Entry added."
         # Append-only: skip the drift guard (appending never clobbers foreign
-        # content) but still refuse a failed read - add rewrites the WHOLE file.
+        # content) but still refuse a failed read — add rewrites the WHOLE file.
         return self._mutate(target, _add, skip_drift=True)
 
     def replace(self, target: str, old_text: str, new_content: str,
                 matched_entry: Optional[str] = None) -> dict[str, Any]:
         """Find the entry containing old_text (whole-entry exact match first) and
-        replace the WHOLE entry with new_content - old_text only locates the entry;
+        replace the WHOLE entry with new_content — old_text only locates the entry;
         the matched span is not spliced into it."""
         new_content = new_content.strip()
         if not old_text.strip():
@@ -479,7 +479,7 @@ class MemoryStore:
                 return self._failure_with_entries(target, (
                     f"Patch would put memory at {new_total:,}/{limit:,} chars. Shorten the new "
                     f"text, or 'remove' other stale or less important entries to make room "
-                    f"(see current_entries below), then retry - all in this turn."))
+                    f"(see current_entries below), then retry — all in this turn."))
             return patched, "Entry patched.", {
                 "patched_entry_before": before, "patched_entry_after": after}
         return self._mutate(target, _apply)
@@ -530,7 +530,7 @@ class MemoryStore:
                 return self._failure_with_entries(target, (
                     f"Replacement {_over_limit(new_total, limit)}. Shorten the new content, or retry as ONE "
                     f"'operations' batch with this replace plus removes/shortenings of other stale entries "
-                    f"(see current_entries below) - the limit is checked only on the batch result."))
+                    f"(see current_entries below) — the limit is checked only on the batch result."))
             return replaced, "Entry replaced.", {"replaced_entry": entries[idx]}
         return self._mutate(target, _apply)
 
@@ -538,7 +538,7 @@ class MemoryStore:
     def _apply_batch_op(working: list[str], act: str, content: str, old_text: str, pos: str,
                         matched_entry: Optional[str] = None) -> tuple[Optional[str], Any, str, Optional[str]]:
         """Apply one batch op to *working*; return ``(error message, previous content, failure class,
-        patched entry)`` - on a zero-match error the second value is that op's ``closest_entries``
+        patched entry)`` — on a zero-match error the second value is that op's ``closest_entries``
         instead, and the fourth is the entry a patch produced (None for every other op).
         Previous content is captured before each replace/remove, under the store lock.
         It is published only after the entire batch has been validated and persisted.
@@ -555,10 +555,10 @@ class MemoryStore:
         if not old_text.strip():
             return f"{pos}: old_text is required.", None, "missing_old_text", None
         if act == "replace" and not content:
-            return (f"{pos}: content is required - set this operation object's own 'content' to the COMPLETE "
+            return (f"{pos}: content is required — set this operation object's own 'content' to the COMPLETE "
                     f"new entry (or use action='remove' to delete)."), None, "missing_content", None
         if act == "patch" and not content.strip():
-            return (f"{pos}: content is required - set this operation object's own 'content' to the new "
+            return (f"{pos}: content is required — set this operation object's own 'content' to the new "
                     f"text for the old_text span. {PATCH_DROP_HINT}"), None, "missing_content", None
         if matched_entry is not None:
             idx = _pinned_index(working, matched_entry)
@@ -586,13 +586,13 @@ class MemoryStore:
         """Apply add/replace/remove ops atomically against the FINAL budget, so one call
         can free space and add entries. All-or-nothing: any malformed / unmatched op or
         an over-limit result writes NOTHING and returns the first failure. Aborts do not
-        echo ``current_entries`` - the store is unchanged and the model already has it."""
+        echo ``current_entries`` — the store is unchanged and the model already has it."""
         return self._batch(target, operations, commit=True)
 
     def resolve_batch_entries(self, target: str, operations: list[dict[str, Any]]) -> dict[str, Any]:
         """Dry-run ``apply_batch`` under the lock without persisting: the same content scan,
         op walk, empty-store and budget checks, so it fails exactly where the direct batch
-        would; on success ``{"success": True, "matched_entries": [...]}`` - per op, the FULL
+        would; on success ``{"success": True, "matched_entries": [...]}`` — per op, the FULL
         entry its replace/remove selects now (None for add), in batch order."""
         return self._batch(target, operations, commit=False)
 
@@ -635,7 +635,7 @@ class MemoryStore:
                 label = self._path_for(target).name
                 return self._batch_failure(target, (
                     f"Refusing to empty {label}: this batch would remove every entry from a "
-                    f"previously non-empty store. Keep at least one entry - merge overlapping "
+                    f"previously non-empty store. Keep at least one entry — merge overlapping "
                     f"entries into a shorter one instead of removing the last one. To delete the "
                     f"final entry deliberately, remove it alone in a one-item batch."), "would_empty")
             new_total = len(ENTRY_DELIMITER.join(working))  # budget check against the FINAL state only
@@ -670,14 +670,14 @@ class MemoryStore:
         return self._mutate(target, _apply, skip_drift=not commit)
 
     def format_for_system_prompt(self, target: str) -> Optional[str]:
-        """Frozen load-time snapshot (NOT live state - mid-session writes don't touch
+        """Frozen load-time snapshot (NOT live state — mid-session writes don't touch
         it, preserving the prefix cache); None if empty."""
         return self._system_prompt_snapshot.get(target, "") or None
 
     def _success_response(self, target: str, message: str | None = None, **extra) -> dict[str, Any]:
         """TERMINAL and WITHOUT the entries list: echoing entries invites the model to
         "find more to fix" and re-issue the same ops. A successful write resets the
-        per-turn failure budget. ``**extra`` mirrors ``_error``'s convention - e.g. the
+        per-turn failure budget. ``**extra`` mirrors ``_error``'s convention — e.g. the
         full text a replace overwrote (#117952), deliberately visible despite the
         no-entries rule: silent data loss is the failure this field exists to prevent."""
         # A successful write means the consolidation loop made progress, so the per-turn failure budget
@@ -687,7 +687,7 @@ class MemoryStore:
                 "usage": self._usage_pct(target, self._char_count(target)),
                 "entry_count": len(self._entries_for(target)), **({"message": message} if message else {}),
                 **extra,
-                "note": "Write saved. This update is complete - do not repeat it."}
+                "note": "Write saved. This update is complete — do not repeat it."}
 
     def _render_block(self, target: str, entries: list[str]) -> str:
         """System prompt block: header + usage indicator + entries ("" when empty)."""
@@ -715,7 +715,7 @@ class MemoryStore:
             # byte-identical to utf-8 otherwise. Plain utf-8 kept U+FEFF glued to the first entry,
             # corrupting matching/dedup for that entry forever (#10878 / PR #10888). Decode errors stay
             # STRICT on purpose: errors="replace" would hand read-modify-write callers a lossy view that a
-            # subsequent save persists over the real bytes - the wipe class documented above. Undecodable
+            # subsequent save persists over the real bytes — the wipe class documented above. Undecodable
             # bytes must surface as read_ok=False.
             return path.read_text(encoding="utf-8-sig"), True
         except (OSError, UnicodeDecodeError):
