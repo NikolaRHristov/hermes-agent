@@ -144,19 +144,24 @@ listener keeps working.
 
 ## Deliberately limited compatibility
 
-- `source` accepts `cli` (default), `tui`, `gui`, `acp`, `tool` and `oneshot`
+- `source` accepts `cli` (default), `tui`, `gui`, `acp`, `tool`, `oneshot` and `kanban`
   (`gateway.session_policy.SURFACES`). They select the agent platforms `cli`, `tui`,
-  `desktop`, `acp`, `cli` and `cli`; `tool` (third-party integrations) and `oneshot`
-  (finite `chat -q` / `-z` runs) keep their own stored label so human pickers hide them.
+  `desktop`, `acp`, `cli`, `cli` and `kanban`; `tool` (third-party integrations), `oneshot`
+  (finite `chat -q` / `-z` runs) and `kanban` (a managed card's worker) keep their own stored
+  label so human pickers hide them. A surface can inherit another's policy
+  (`gateway.session_policy.SURFACE_INHERITS`): `kanban` inherits `tui`, so a worker's toolsets,
+  prompt, context files, SOUL identity and memory policy are exactly those of the interactive
+  session for the same `cwd` — only the stored label, the finite-clarify reply and the
+  background-review default differ (`agent/managed_worker.py` names each).
   The native local routing identity remains server-owned `Platform.LOCAL`; source never
   grants messaging/native trust. Default TUI selection folds in `project`; GUI folds in
   the client-surface toolsets (`project`, `desktop_ui`, `catalog`). GUI policy is
   independent of `HERMES_DESKTOP` and of the attaching viewer's identity. Without explicit
   `toolsets`, the gateway applies the coding posture (`agent.coding_context: focus` in a
   code workspace, `agent/coding_context.py`) from the `cwd` a `session.create` names,
-  decided once at creation; clients never send it as a pick. Only `session.create` applies
-  it, never for `source: tool`: Kanban workers, cron jobs, A2A, hosted rooms and migrated
-  legacy rows keep the profile's toolsets.
+  decided once at creation; clients never send it as a pick. `session.create` and a Kanban
+  worker (`workspace_posture`) apply it; `source: tool`, cron jobs, A2A, hosted rooms and
+  migrated legacy rows keep the profile's toolsets.
 - Optional flat creation fields: `cwd` (existing absolute gateway-local directory),
   `model` (nonempty model identifier on the daemon's configured provider), and `toolsets`
   (explicit array of established toolset names, including an empty array). Unknown or
