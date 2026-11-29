@@ -160,3 +160,34 @@ def test_a_nested_document_is_shadowed_when_a_higher_priority_type_wins(project,
     assert sources[os.path.join("pkg", "AGENTS.md")]["status"] == "shadowed"
     assert sources[os.path.join("pkg", "AGENTS.md")]["loaded"] is False
     assert "Nested project documents" not in build_context_files_prompt(cwd=str(project), home_override=home)
+
+
+def test_a_declared_description_reaches_the_manifest_as_the_prompt_shows_it(project, tmp_path_factory):
+    """The prompt shows the declared sentence and its skills; the manifest must report that same text,
+    carry the declared name and skills beside it, and still say the body was not loaded."""
+    import os
+
+    description = ("Compile-time specialisation: one normalised IR, passes that build it, units that emit, "
+                   "and the receipts that bind a build to its inputs.")
+    (project / "pkg").mkdir()
+    (project / "pkg" / "AGENTS.md").write_text(
+        f"---\nname: bake\ndescription: \"{description}\"\n"
+        "skills: [schema-driven-composition, source-of-truth-gates]\n---\n\n# Bake\n\nBODY-MARKER\n")
+    (project / "AGENTS.md").write_text("---\nname: root\ndescription: \"Root rules.\"\n---\n\nROOT-PROSE\n")
+    home = tmp_path_factory.mktemp("home")
+
+    sources = _by_label(list_context_file_sources(cwd=str(project), home_override=home))
+    prompt = build_context_files_prompt(cwd=str(project), home_override=home)
+
+    purpose = f"{description} [skills: schema-driven-composition, source-of-truth-gates]"
+    assert f"- pkg/AGENTS.md \u2014 {purpose}" in prompt
+    pkg = sources[os.path.join("pkg", "AGENTS.md")]
+    assert pkg["status"] == "indexed" and pkg["loaded"] is False
+    assert pkg["chars"] == len(purpose)  # what the prompt actually receives
+    assert pkg["name"] == "bake" and pkg["skills"] == ["schema-driven-composition", "source-of-truth-gates"]
+    assert "BODY-MARKER" not in prompt
+
+    # The eager root file: the manifest sizes the body the prompt receives, without the YAML header.
+    root = sources["AGENTS.md"]
+    assert root["status"] == "loaded" and root["chars"] == len("ROOT-PROSE")
+    assert "ROOT-PROSE" in prompt and "name: root" not in prompt

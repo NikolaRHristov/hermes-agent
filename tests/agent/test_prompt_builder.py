@@ -1288,3 +1288,66 @@ class TestNestedAgentsMdIndex:
             result = build_context_files_prompt(cwd=str(root), skip_soul=True)
         assert "- one/two/AGENTS.md \u2014 Depth two rules" in result  # the default (3) still reaches depth 2
         assert "context_files.nested_depth" in caplog.text
+
+    def test_a_declared_description_is_used_in_full_past_the_cap(self, tmp_path):
+        """A document that declares what it is for is not cut at 120 characters: the declared sentence IS
+        the index line, because the half a cap would drop is usually the half that says when to read it."""
+        root = self._repo(tmp_path)
+        description = ("Compile-time specialisation: one normalised IR, passes that build it, units that emit, "
+                       "and the receipts that bind a build to its inputs.")
+        assert len(description) > 120
+        self._write(root, "pkg/AGENTS.md",
+                    f"---\nname: bake\ndescription: \"{description}\"\n---\n\n# Bake\n\nBODY-MARKER\n")
+        result = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        assert f"- pkg/AGENTS.md \u2014 {description}" in result
+        assert "BODY-MARKER" not in result  # the body is still never paid for
+        assert "name: bake" not in result
+
+    def test_declared_skills_ride_on_the_index_line(self, tmp_path):
+        """The skills a document maps are visible without opening it; the header's own keys are not."""
+        root = self._repo(tmp_path)
+        self._write(root, "pkg/AGENTS.md",
+                    "---\nname: bake\ndescription: \"Builds the thing.\"\n"
+                    "skills: [schema-driven-composition, source-of-truth-gates]\n---\n\n# Bake\n")
+        result = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        assert ("- pkg/AGENTS.md \u2014 Builds the thing. "
+                "[skills: schema-driven-composition, source-of-truth-gates]") in result
+        assert "skills: [schema-driven-composition, source-of-truth-gates]\n---" not in result
+
+    def test_without_frontmatter_the_heading_is_still_capped(self, tmp_path):
+        """The cap is a fallback for documents that declare nothing, not a budget for documents that do."""
+        root = self._repo(tmp_path)
+        self._write(root, "pkg/AGENTS.md", "# " + "y" * 200 + "\n")
+        result = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        assert "- pkg/AGENTS.md \u2014 " + "y" * 120 in result
+        assert "y" * 121 not in result
+
+    def test_malformed_frontmatter_falls_back_to_the_heading_without_raising(self, tmp_path):
+        """A header that is not YAML is metadata the prompt can lose; it must not lose the document."""
+        root = self._repo(tmp_path)
+        self._write(root, "pkg/AGENTS.md", "---\nname: [unclosed\ndescription: [unclosed\n---\n# Heading survives\n")
+        self._write(root, "other/AGENTS.md", "---\nthis is not yaml\n  - nor: [this\n---\n# Second heading\n")
+        result = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        assert "- pkg/AGENTS.md \u2014 Heading survives" in result
+        assert "- other/AGENTS.md \u2014 Second heading" in result
+        assert "[unclosed" not in result and "not yaml" not in result
+
+    def test_the_root_body_is_injected_without_its_frontmatter(self, tmp_path):
+        """The root file stays eager, but its header is metadata like any other: prose in, keys out."""
+        root = self._repo(tmp_path)
+        (root / "AGENTS.md").write_text(
+            "---\nname: root\ndescription: \"Root rules for the repository.\"\nskills: [one, two]\n---\n\n"
+            "# Root\n\nROOT-PROSE-MARKER\n")
+        result = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        assert "ROOT-PROSE-MARKER" in result and "# Root" in result
+        for header in ("name: root", "description:", "skills: [one, two]", "\n---"):
+            assert header not in result
+
+    def test_an_ancestor_body_is_injected_without_its_frontmatter(self, tmp_path):
+        """A session below the root still gets both bodies, each without its header."""
+        root = self._repo(tmp_path)
+        (root / "AGENTS.md").write_text("---\nname: root\ndescription: \"Root rules.\"\n---\n\nROOT-PROSE\n")
+        self._write(root, "pkg/AGENTS.md", "---\nname: pkg\ndescription: \"Package rules.\"\n---\n\nPKG-PROSE\n")
+        result = build_context_files_prompt(cwd=str(root / "pkg"), skip_soul=True)
+        assert "ROOT-PROSE" in result and "PKG-PROSE" in result
+        assert "name: root" not in result and "name: pkg" not in result

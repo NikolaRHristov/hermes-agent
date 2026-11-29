@@ -9,7 +9,6 @@ import json
 import logging
 import os
 import queue
-import subprocess
 import sys
 import threading
 from collections import OrderedDict
@@ -21,6 +20,10 @@ from hermes_constants import (
 )
 
 from agent.model_metadata import CHARS_PER_TOKEN
+from agent.nested_documents import (
+    _agents_md_frontmatter, _agents_md_purpose, _frontmatter_scalar, _frontmatter_skills,
+    _git_ignored_paths, _nested_prune_names, _strip_yaml_frontmatter,
+)
 from agent.runtime_cwd import resolve_agent_cwd
 from agent.skill_utils import (
     EXCLUDED_SKILL_DIRS, SKILL_PROMPT_DESC_LIMIT, SKILL_SUPPORT_DIRS,
@@ -156,13 +159,6 @@ def _find_hermes_md(cwd: Path) -> Optional[Path]:
         if found or directory == stop_at:
             return found
     return None
-
-
-def _strip_yaml_frontmatter(content: str) -> str:
-    """Drop optional ``---`` YAML frontmatter so only the markdown body is injected."""
-    content = content.lstrip("\ufeff")
-    end = content.find("\n---", 3) if content.startswith("---") else -1
-    return (content[end + 4:].lstrip("\n") or content) if end != -1 else content
 
 
 DEFAULT_AGENT_IDENTITY = (
@@ -1623,13 +1619,26 @@ class _ContextCandidate(NamedTuple):
     ``content`` is None when containment refused the file (``_read_context_file``), "" when it is
     missing, empty or unreadable; neither is ever loaded. *indexed* marks a nested AGENTS.md-family
     document, whose ``content`` is its purpose line rather than its body: the prompt lists the path so
-    a session can read the file its work touches, and never carries the document itself.
+    a session can read the file its work touches, and never carries the document itself. *name* and
+    *skills* are the document's declared front-matter metadata, empty for every other kind; the /context
+    manifest reports them next to the same purpose line the prompt shows.
     """
 
     label: str
     path: Path
     content: Optional[str]
     indexed: bool = False
+    name: str = ""
+    skills: tuple[str, ...] = ()
+
+
+class _NestedDocument(NamedTuple):
+    """One document of the nested index: the line the prompt renders, and what its header declares."""
+
+    relpath: str
+    purpose: str
+    name: str = ""
+    skills: tuple[str, ...] = ()
 
 
 _AGENTS_FILE_NAMES = ("AGENTS.override.md", "AGENTS.md", "agents.md")
@@ -1669,31 +1678,6 @@ def _nested_context_limits() -> tuple[int, int, int]:
     return limits[0], limits[1], limits[2]
 
 
-def _git_ignored_paths(root: Path, paths: list[Path]) -> set[Path]:
-    """The subset of *paths* git ignores, by git's own rules — never a second ignore matcher.
-
-    ``-c core.fsmonitor=false`` is the same override ``tools/file_operations_search.py`` uses: git
-    would otherwise run whatever program the searched repo's own config names. One batched call; a
-    host without git, or a directory git refuses to inspect, contributes nothing and the name-based
-    prune still applies.
-    """
-    if not paths:
-        return set()
-    relative = [path.relative_to(root).as_posix() for path in paths]
-    try:
-        proc = subprocess.run(
-            ["git", "-c", "core.fsmonitor=false", "-C", str(root), "check-ignore", "--stdin", "-z"],
-            input="\0".join(relative) + "\0", capture_output=True, text=True, timeout=10, check=False,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        logger.debug("git check-ignore unavailable under %s: %s", root, exc)
-        return set()
-    if proc.returncode not in (0, 1):  # 1 is git's "nothing here is ignored", not a failure
-        logger.debug("git check-ignore failed under %s (exit %s): %s", root, proc.returncode, proc.stderr.strip())
-        return set()
-    return {root / name for name in proc.stdout.split("\0") if name}
-
-
 def _nested_agents_md_directories(root: Path) -> list[Path]:
     """Directories below *root* that hold an AGENTS.md-family file, ordered by depth then path.
 
@@ -1720,33 +1704,8 @@ def _nested_agents_md_directories(root: Path) -> list[Path]:
     return [directory for directory in ordered if directory not in ignored][:max_files]
 
 
-def _nested_prune_names() -> frozenset:
-    """The shared search prune list plus ``Target``: a Rust workspace capitalises its build tree, so on
-    a case-sensitive host ``Target/`` is not ``target/`` and would otherwise be walked."""
-    from agent.search_policy import SEARCH_PRUNE_DIR_NAMES
-    return SEARCH_PRUNE_DIR_NAMES | {"Target"}
-
-
-_NESTED_PURPOSE_MAX_CHARS = 120
-
-
-def _agents_md_purpose(head: str) -> str:
-    """First markdown heading of *head*, else its first non-empty line: one line, capped.
-
-    This is the only part of a nested document that reaches the prompt, so it is flattened to one line
-    — a heading carrying a newline would open a section of its own. Frontmatter and a leading HTML
-    comment (``<!-- pkg/AGENTS.md -->``) are skipped: they say nothing about what the document is for.
-    """
-    for line in _strip_yaml_frontmatter(head).splitlines():
-        text = line.strip()
-        if not text or text == "---" or (text.startswith("<!--") and text.endswith("-->")):
-            continue
-        return (text.lstrip("#").strip() if text.startswith("#") else text)[:_NESTED_PURPOSE_MAX_CHARS]
-    return ""
-
-
-def _nested_agents_md_index(cwd_path: Path) -> list[tuple[str, str]]:
-    """``(relpath, purpose)`` for each nested AGENTS.md-family document under the git root.
+def _nested_agents_md_index(cwd_path: Path) -> list[_NestedDocument]:
+    """Each nested AGENTS.md-family document under the git root, as one index entry.
 
     The index replaces the bodies: inlining them cost a repository that documents each package a
     151 KB system prompt (twelve documents, up from ~89 KB) re-paid on every turn, and the sessions
@@ -1759,7 +1718,7 @@ def _nested_agents_md_index(cwd_path: Path) -> list[tuple[str, str]]:
     if root is None or current != root:
         return []
     max_bytes = _nested_context_limits()[2]
-    index: list[tuple[str, str]] = []
+    index: list[_NestedDocument] = []
     for directory in _nested_agents_md_directories(root):
         project_root = _project_root(current, directory)
         for name in _AGENTS_FILE_NAMES:
@@ -1769,11 +1728,13 @@ def _nested_agents_md_index(cwd_path: Path) -> list[tuple[str, str]]:
             head = _read_context_file(candidate, project_root, max_bytes)
             if not head:
                 continue  # refused by containment, or empty: the next name in the directory wins
-            purpose = _agents_md_purpose(head)
+            fields = _agents_md_frontmatter(head)
+            purpose = _agents_md_purpose(head, fields)
             if _scan_for_threats(purpose, scope="context"):  # this line enters the prompt; the body does not
                 logger.warning("Nested context file %s: purpose line blocked by the injection scan", candidate)
                 purpose = "[BLOCKED: purpose line matched a prompt-injection pattern]"
-            index.append((os.path.relpath(candidate, root), purpose))
+            index.append(_NestedDocument(os.path.relpath(candidate, root), purpose,
+                                         _frontmatter_scalar(fields, "name"), _frontmatter_skills(fields)))
             break
     return index
 
@@ -1815,8 +1776,9 @@ def _agents_md_candidates(cwd_path: Path) -> list[_ContextCandidate]:
             found.append(_ContextCandidate(label, candidate, content))
             if content:
                 break  # first name match wins per directory
-    found.extend(_ContextCandidate(relpath, cwd_resolved / relpath, purpose, indexed=True)
-                 for relpath, purpose in _nested_agents_md_index(cwd_resolved))
+    found.extend(_ContextCandidate(document.relpath, cwd_resolved / document.relpath, document.purpose,
+                                   indexed=True, name=document.name, skills=document.skills)
+                 for document in _nested_agents_md_index(cwd_resolved))
     return found
 
 
@@ -1857,12 +1819,23 @@ _CONTEXT_FILE_CANDIDATES = {
 }
 
 
+def discover_context_file_entries(cwd_path: Path) -> list[tuple[str, _ContextCandidate]]:
+    """Every project-context file on disk as ``(kind, candidate)`` in priority order.
+
+    The richer form of ``discover_context_files``, for the /context manifest: an indexed document
+    carries the ``name`` and ``skills`` its header declares, so the listing can show them beside the
+    same purpose line the prompt renders.
+    """
+    return [(kind, candidate)
+            for kind, finder in _CONTEXT_FILE_CANDIDATES.items() for candidate in finder(cwd_path)]
+
+
 def discover_context_files(cwd_path: Path) -> list[tuple[str, str, Path, Optional[str], bool]]:
     """Every project-context file on disk as ``(kind, label, path, content, indexed)`` in priority order.
     ``content == ""`` means empty or unreadable, ``None`` refused by containment; neither is ever loaded,
     and *indexed* says the prompt carries this file's purpose line rather than its body."""
     return [(kind, candidate.label, candidate.path, candidate.content, candidate.indexed)
-            for kind, finder in _CONTEXT_FILE_CANDIDATES.items() for candidate in finder(cwd_path)]
+            for kind, candidate in discover_context_file_entries(cwd_path)]
 
 
 def _context_cwd_path(cwd: Optional[str]) -> Optional[Path]:
@@ -1890,9 +1863,10 @@ def _project_context_suppressed(cwd: Optional[str], cwd_path: Path, allow_instal
 
 def _load_hermes_md(cwd_path: Path, context_length: Optional[int] = None) -> str:
     """.hermes.md / HERMES.md — nearest match walking up to the git root."""
-    for label, path, content, _capped in _hermes_md_candidates(cwd_path):
-        if content:
-            return _context_section(_strip_yaml_frontmatter(content), label, ".hermes.md", path, context_length)
+    for candidate in _hermes_md_candidates(cwd_path):
+        if candidate.content:
+            return _context_section(_strip_yaml_frontmatter(candidate.content), candidate.label, ".hermes.md",
+                                    candidate.path, context_length)
     return ""
 
 
@@ -1922,12 +1896,17 @@ def _load_agents_md(cwd_path: Path, context_length: Optional[int] = None) -> str
     sections: list[str] = []
     seen_content: set = set()
     index: list[str] = []
-    for label, candidate, content, indexed in _agents_md_candidates(cwd_path):
-        if indexed:
+    for candidate in _agents_md_candidates(cwd_path):
+        label, content = candidate.label, candidate.content
+        if candidate.indexed:
             index.append(f"- {label} — {content}" if content else f"- {label}")
         elif content and content not in seen_content:  # else: empty, or an identical copy along the chain
             seen_content.add(content)
-            sections.append(_context_section(content, label, label, candidate, context_length))
+            # The declared header is metadata, not instructions: the body is injected without it, exactly
+            # as the purpose line is derived past it. Scanned after the strip because that is the text
+            # that would enter the prompt — a header describing prompt-injection work is not a hit.
+            sections.append(_context_section(_strip_yaml_frontmatter(content), label, label, candidate.path,
+                                             context_length))
     if index:
         sections.append(_nested_index_section(index))
     if len(sections) <= 1:
@@ -1939,17 +1918,19 @@ def _load_agents_md(cwd_path: Path, context_length: Optional[int] = None) -> str
 
 def _load_claude_md(cwd_path: Path, context_length: Optional[int] = None) -> str:
     """CLAUDE.md / claude.md — cwd only."""
-    for name, path, content, _capped in _claude_md_candidates(cwd_path):
-        if content:
-            return _context_section(content, name, "CLAUDE.md", path, context_length)
+    for candidate in _claude_md_candidates(cwd_path):
+        if candidate.content:
+            # Same treatment as the AGENTS.md chain: a declared header is metadata, not instructions.
+            return _context_section(_strip_yaml_frontmatter(candidate.content), candidate.label, "CLAUDE.md",
+                                    candidate.path, context_length)
     return ""
 
 
 def _load_cursorrules(cwd_path: Path, context_length: Optional[int] = None) -> str:
     """.cursorrules + .cursor/rules/*.mdc — cwd only, concatenated."""
     cursorrules_content = "".join(
-        f"## {label}\n\n{_scan_context_content(content, label)}\n\n"
-        for label, _path, content, _capped in _cursorrules_candidates(cwd_path) if content
+        f"## {candidate.label}\n\n{_scan_context_content(candidate.content, candidate.label)}\n\n"
+        for candidate in _cursorrules_candidates(cwd_path) if candidate.content
     )
     if not cursorrules_content:
         return ""
