@@ -259,7 +259,7 @@ def _die_with_owner():
     def kill():
         if os.name != 'nt' and os.getpgrp() == os.getpid():
             import signal
-            os.killpg(os.getpid(), signal.SIGKILL)  # windows-footgun: ok — POSIX only
+            os.killpg(os.getpid(), signal.SIGKILL)  # windows-footgun: ok - POSIX only
         os._exit(1)
     threading.Timer(ORPHAN_GRACE_SECONDS, kill).start()
 
@@ -313,7 +313,7 @@ class WorkerControls:
                             state['event'].set()
         except (EOFError, OSError, ValueError) as exc:
             self.stop()
-            # The owner is gone (EOF/OSError) — before the hard-exit SIGKILLs this process group, give
+            # The owner is gone (EOF/OSError) - before the hard-exit SIGKILLs this process group, give
             # in-flight background subagents a bounded chance to finish + persist a real result.
             if not isinstance(exc, ValueError):
                 _drain_background_delegations(DELEGATION_DRAIN_SECONDS)
@@ -596,7 +596,7 @@ def _claim_stdin_control():
     The returned stream is this process's for its whole life: the reader may still be parked in it
     when the process ends, so nothing closes it (a close would hand its fd number to the next open).
     """
-    stream = os.fdopen(os.dup(sys.stdin.fileno()), 'rb')  # windows-footgun: ok — binary control frames; os.dup is non-inheritable
+    stream = os.fdopen(os.dup(sys.stdin.fileno()), 'rb')  # windows-footgun: ok - binary control frames; os.dup is non-inheritable
     try:
         null_fd = os.open(os.devnull, os.O_RDONLY)
         os.dup2(null_fd, sys.stdin.fileno())
@@ -613,7 +613,7 @@ def _claim_stdin_control():
 
 
 def main():
-    channel = WorkerChannel(os.fdopen(os.dup(sys.stdout.fileno()), 'wb', buffering=0))  # windows-footgun: ok — binary frames
+    channel = WorkerChannel(os.fdopen(os.dup(sys.stdout.fileno()), 'wb', buffering=0))  # windows-footgun: ok - binary frames
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     # This process's own stderr only, never the channel. The owner drains it into the profile's
     # private managed-worker.log, redacting each line (patterns plus this worker's launch key and
