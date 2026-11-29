@@ -1971,7 +1971,8 @@ def _context_inventory(cwd_path: Path, skip_soul: bool, home_override: Path | No
         if entries:  # only ONE project context type loads - the first that has a file
             found.extend(line(path, label) for label, path, _content, *_rest in entries)
             if finder is _agents_md_candidates:  # the nested documents the chain no longer inlines
-                found.extend(line(cwd_path / relpath, relpath) for relpath, _purpose in _nested_agents_md_index(cwd_path))
+                found.extend(line(cwd_path / nested.relpath, nested.relpath)
+                             for nested in _nested_agents_md_index(cwd_path))
             break
     if not skip_soul:
         soul = Path(home_override or get_hermes_home()) / "SOUL.md"
