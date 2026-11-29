@@ -49,10 +49,10 @@ def _policy_tools(policy, config):
     from toolsets import session_disabled_toolsets, session_platform_tool_drops
     enabled = list(policy.current_toolsets(config))
     disabled = session_disabled_toolsets(
-        parse_config_string_list((config.get("agent") or {}).get("disabled_toolsets")) or None, policy.platform,
+        parse_config_string_list((config.get("agent") or {}).get("disabled_toolsets")) or None, policy.agent_platform,
         oneshot=policy.source == "oneshot")
     tools = model_tools.get_tool_definitions(enabled_toolsets=enabled, disabled_toolsets=disabled, quiet_mode=True)
-    drops = set(session_platform_tool_drops(policy.platform))
+    drops = set(session_platform_tool_drops(policy.agent_platform))
     return enabled, [tool for tool in tools or [] if tool["function"]["name"] not in drops]
 
 
