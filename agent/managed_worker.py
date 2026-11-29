@@ -466,11 +466,24 @@ def execute(frame, channel):
                 # execution (agent/runtime_session_child.py) and retires with it.
                 enabled_toolsets=list(policy.toolsets), max_iterations=policy.max_turns,
                 reasoning_config=policy.reasoning_config,
-                # ``tool`` / ``oneshot`` are storage labels for a CLI-surface agent (session_policy.SURFACES).
-                platform=policy.platform if policy.source in ('tool', 'oneshot') else policy.source,
+                # The surface the policy INHERITS, never the stored label: a kanban worker is the
+                # interactive session its card's directory would get, so the prompt, context-file and
+                # memory decisions key on the same platform a ``--tui --in <dir>`` launch uses
+                # (session_policy.SURFACE_INHERITS). ``tool`` / ``oneshot`` resolve to their CLI surface.
+                platform=policy.agent_platform,
                 gateway_session_key=frame['route'], user_id=frame['user_id'], chat_id=frame['chat_id'],
                 skip_context_files=policy.ignore_rules, load_soul_identity=not policy.ignore_rules,
-                skip_memory=policy.ignore_rules, skip_background_review=not _review_for_workers(), quiet_mode=True,
+                skip_memory=policy.ignore_rules,
+                # Deliberate difference, and the only one on this list: a worker's agent is retired the
+                # moment its turn returns, so a review thread would be killed mid-write unless the turn
+                # waited for it (wait_for_managed_worker_review below, REVIEW_DRAIN_SECONDS). Off by
+                # default; ``auxiliary.background_review.managed_workers`` turns it on.
+                skip_background_review=not _review_for_workers(),
+                # Deliberate: there is no terminal to render to. The frames carry the turn; a display
+                # would write tool progress into the worker's stderr log (drained, bounded) twice over.
+                quiet_mode=True,
+                # The session's frozen run budget, exactly as the in-process turn passes it.
+                run_budget_seconds=policy.run_budget_seconds,
                 pass_session_id=policy.pass_session_id,
                 **checkpoint_agent_kwargs(policy.config()), **construct,
                 **routing_agent_kwargs(policy.config(), policy.model, policy.provider, policy.base_url),

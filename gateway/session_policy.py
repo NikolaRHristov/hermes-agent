@@ -84,14 +84,17 @@ _TURN_PROFILE: ContextVar = ContextVar('follow_profile_read', default=None)  # (
 # Creation label -> agent surface. ``tool`` (third-party integrations, ``hermes chat --source tool``) and
 # ``oneshot`` (finite ``chat -q`` / ``-z`` runs) run as the CLI but keep their own stored label, so human
 # pickers hide them (INTERNAL_LISTING_SOURCES).
-SURFACES = {'cli': 'cli', 'tui': 'tui', 'gui': 'desktop', 'acp': 'acp', 'tool': 'cli', 'oneshot': 'cli'}
+SURFACES = {'cli': 'cli', 'tui': 'tui', 'gui': 'desktop', 'acp': 'acp', 'tool': 'cli', 'oneshot': 'cli',
+            'kanban': 'kanban'}
 # ``tool`` and ``oneshot`` stay stored under their own labels so pickers can hide them.
 # Creation labels of the owner's own chats: the only LOCAL routes that carry OpenAI Daybreak (agent.daybreak),
 # the approved account's own access (no third-party or downstream use). Not ``tool`` (third-party
 # integrations), ``acp`` (editor clients), or the ``bot_room`` / ``a2a`` policies hosted rooms and peers stage.
 DAYBREAK_LABELS = frozenset({'cli', 'tui', 'gui', 'oneshot'})
-# Every other creation label is rewritten to ``source='local'`` on peer refresh.
-_KEEP_STORED_LABEL = frozenset({'tool', 'oneshot'})
+# Every other creation label is rewritten to ``source='local'`` on peer refresh. ``kanban`` keeps its
+# own label: a worker's provenance is the card it ran for, and relabelling it ``local`` would let a
+# human picker treat the row as a chat.
+_KEEP_STORED_LABEL = frozenset({'tool', 'oneshot', 'kanban'})
 STORED_AS_LOCAL = frozenset(SURFACES) - _KEEP_STORED_LABEL
 # Routing labels and the accounting placeholder: never a creating surface.
 _NOT_A_SURFACE = frozenset({None, '', 'local', 'unknown'})
@@ -114,6 +117,25 @@ def created_surface(label):
 # ``cli`` here: they keep their own stored label.
 SURFACE_GROUPS = {name: group for group in (frozenset({label, SURFACES[label]}) for label in STORED_AS_LOCAL)
                   for name in group}
+
+# A managed kanban worker is not a degraded one-shot: it stands in for the interactive session the
+# card's directory would get, so every decision keyed on a surface resolves through this table instead
+# of a second list of exceptions. A change to interactive behaviour then reaches workers by
+# construction — the flags on AIAgent in ``agent/managed_worker.py`` stop being hand-maintained.
+SURFACE_INHERITS = {'kanban': 'tui'}
+
+
+def policy_surface(source: str) -> str:
+    """The creation label whose policy *source* runs (``kanban`` -> ``tui``), resolved transitively.
+
+    Only the label is inherited: ``source`` and ``platform`` on the policy stay ``kanban``, because
+    they are provenance the session list and the ledger read.
+    """
+    seen = set()
+    while source in SURFACE_INHERITS and source not in seen:
+        seen.add(source)
+        source = SURFACE_INHERITS[source]
+    return source
 
 
 def _refuse(field, detail=None):
@@ -176,6 +198,14 @@ class LocalSessionPolicy:
         from agent.session_client_env import client_env_scope
         rules = None if self.client_env_rules_json is None else json.loads(self.client_env_rules_json)
         return client_env_scope(self.client_env(), local=not self.client_env_remote, rules=rules)
+
+    @property
+    def agent_platform(self) -> str:
+        """The platform the agent runs, which is the surface this policy INHERITS (``kanban`` -> ``tui``).
+
+        ``platform`` itself stays the stored surface: receipts, listings and the ledger read it as
+        provenance, and only the behaviour decisions follow the inherited one."""
+        return SURFACES[policy_surface(self.source)]
 
     def config(self, authority=None, *, secrets=True):
         return self.effective(authority, secrets=secrets)[0]
@@ -694,12 +724,12 @@ def _resolve_toolsets(params, config, source, safe_mode, coding_posture=False, b
                 _refuse('toolsets', f'MCP server {server!r} {why}')
         if 'desktop_ui' in explicit and source != 'gui':
             _refuse('toolsets', f'desktop_ui is only available on the Desktop, not on {source}')
-        config.setdefault('platform_toolsets', {})['acp' if source == 'acp' else 'cli'] = explicit
+        config.setdefault('platform_toolsets', {})['acp' if policy_surface(source) == 'acp' else 'cli'] = explicit
     posture = None
     if explicit is None and coding_posture:
         from agent.coding_context import focus_toolsets
         posture = focus_toolsets(config)
-    enabled = set(posture) if posture is not None else _get_platform_tools(config, 'acp' if source == 'acp' else 'cli')
+    enabled = set(posture) if posture is not None else _get_platform_tools(config, 'acp' if policy_surface(source) == 'acp' else 'cli')
     if explicit is not None:
         from toolsets import TOOLSETS, resolve_toolset
         requested = {t for name in explicit for t in resolve_toolset(name)}
@@ -714,16 +744,19 @@ def _resolve_toolsets(params, config, source, safe_mode, coding_posture=False, b
         effective = {t for name in enabled for t in resolve_toolset(name)}
         if not requested <= effective:
             _refuse('toolsets', f"not available on this surface: {', '.join(sorted(requested - effective))}")
-    if explicit is None and source in {'tui', 'gui'}:
-        # Same surface toolsets as the native TUI factory, without its env inference.
+    surface = policy_surface(source)
+    if explicit is None and surface in {'tui', 'gui'}:
+        # Same surface toolsets as the native TUI factory, without its env inference. A kanban worker
+        # inherits this (SURFACE_INHERITS), so it carries ``project`` exactly as the session it stands
+        # in for does — it used to be the one interactive toolset a card's worker never got.
         # The fold-in lands after _get_platform_tools subtracted agent.disabled_toolsets, so
         # subtract again or `disabled_toolsets: [project]` is a no-op here (#54433).
         # desktop_ui is the client's own control surface, not a model toolset.
         from agent.skill_utils import parse_config_string_list
         from toolsets import CLIENT_SURFACE_TOOLSETS
         disabled = set(parse_config_string_list((config.get('agent') or {}).get('disabled_toolsets')))
-        surface = set(CLIENT_SURFACE_TOOLSETS) if source == 'gui' else {'project'}
-        enabled |= surface - (disabled - {'desktop_ui'})
+        surface_toolsets = set(CLIENT_SURFACE_TOOLSETS) if surface == 'gui' else {'project'}
+        enabled |= surface_toolsets - (disabled - {'desktop_ui'})
     if safe_mode:
         # Plugin toolsets are user customizations; the safe worker never imports them.
         from hermes_cli.tools_config import _get_plugin_toolset_keys
@@ -753,7 +786,7 @@ def _in_coding_workspace(config, source, cwd):
     A detection failure keeps the profile default rather than refusing the session."""
     from agent.coding_context import in_focus_workspace
     try:
-        return in_focus_workspace(platform=SURFACES[source], cwd=cwd, config=config)
+        return in_focus_workspace(platform=SURFACES[policy_surface(source)], cwd=cwd, config=config)
     except Exception:
         logger.debug('coding posture detection failed for %s; keeping the profile default', cwd, exc_info=True)
         return False
@@ -1097,10 +1130,14 @@ def _check_stored_surface(policy) -> None:
     # The membership checks below hash these; a list or dict would raise TypeError unnamed.
     if not isinstance(policy.source, str) or not isinstance(policy.platform, str):
         raise _policy_refused('source', 'the stored source/platform is not a pair of names')
-    surfaces = {**SURFACES, 'cron': 'cron', 'kanban': 'cli', 'bot_room': 'bot_room'}
+    surfaces = {**SURFACES, 'cron': 'cron', 'bot_room': 'bot_room'}
+    # A worker receipt written before ``kanban`` was a surface of its own carries platform ``cli``:
+    # it must keep restoring, while a receipt this build writes carries ``kanban``.
+    stored_platforms = {name: {surface} for name, surface in surfaces.items()}
+    stored_platforms['kanban'] = {'kanban', 'cli'}
     # A peer refresh relabels an interactive receipt's source to ``local`` and keeps its platform
     # (#148473): that pair restores; a ``local`` label on any other platform still refuses.
-    source_ok = ((policy.source in surfaces and policy.platform == surfaces[policy.source])
+    source_ok = ((policy.source in stored_platforms and policy.platform in stored_platforms[policy.source])
                  or (policy.source == 'local'
                      and policy.platform in {SURFACES[name] for name in STORED_AS_LOCAL}))
     if not is_forward_policy(policy) and not source_ok:
