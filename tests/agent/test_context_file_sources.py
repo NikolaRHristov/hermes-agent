@@ -115,24 +115,48 @@ def test_truncation_marker_names_the_omitted_sections_only():
     assert "Kept head" not in marker and "Kept tail" not in marker and "shell comment" not in marker
 
 
-def test_nested_agents_md_files_are_listed_with_their_package_label(project, monkeypatch, tmp_path_factory):
-    """The manifest must enumerate the same nested files the prompt now loads — a repository that
-    documents each package — and report which of them the nested byte cap shortened."""
+def test_nested_documents_are_listed_with_the_purpose_the_prompt_shows(project, monkeypatch, tmp_path_factory):
+    """The manifest must name every nested document the prompt indexes, with the same purpose text and
+    without claiming the body was loaded: the prompt carries one line per file, and the body is read
+    (if ever) with the read_file tool."""
     import os
 
     monkeypatch.setattr("hermes_cli.config.load_config_readonly",
                         lambda: {"context_files": {"nested_depth": 3, "nested_max_files": 12, "nested_max_bytes": 48}})
     (project / "pkg").mkdir()
-    (project / "pkg" / "AGENTS.md").write_text("pkg rules")
-    (project / "big").mkdir()
-    (project / "big" / "AGENTS.md").write_text("HEAD\n" + "line\n" * 40)
+    (project / "pkg" / "AGENTS.md").write_text("# Package rules\n\nBODY-MARKER\n")
+    (project / "deep").mkdir()
+    (project / "deep" / "AGENTS.md").write_text("HEAD-LINE\n" + "filler\n" * 40 + "# TAIL-HEADING\n")
     home = tmp_path_factory.mktemp("home")
 
     sources = _by_label(list_context_file_sources(cwd=str(project), home_override=home))
     prompt = build_context_files_prompt(cwd=str(project), home_override=home)
 
-    assert sources[os.path.join("pkg", "AGENTS.md")]["status"] == "loaded"
-    assert "pkg rules" in prompt
-    assert sources[os.path.join("big", "AGENTS.md")]["status"] == "capped"
-    assert sources[os.path.join("big", "AGENTS.md")]["loaded"] is True
-    assert "context_files.nested_max_bytes" in prompt
+    pkg = sources[os.path.join("pkg", "AGENTS.md")]
+    assert pkg["status"] == "indexed" and pkg["loaded"] is False
+    assert pkg["chars"] == len("Package rules")  # the purpose line is what the prompt pays for
+    assert "- pkg/AGENTS.md \u2014 Package rules" in prompt
+    assert "BODY-MARKER" not in prompt
+
+    deep = sources[os.path.join("deep", "AGENTS.md")]
+    assert deep["status"] == "indexed" and deep["chars"] == len("HEAD-LINE")
+    assert "- deep/AGENTS.md \u2014 HEAD-LINE" in prompt  # the byte cap bounded the head read
+    assert "TAIL-HEADING" not in prompt
+
+    lines = render_context_file_lines(list(sources.values()))
+    assert any("pkg/AGENTS.md" in line and "read it with read_file" in line for line in lines)
+
+
+def test_a_nested_document_is_shadowed_when_a_higher_priority_type_wins(project, tmp_path_factory):
+    """.hermes.md wins the ladder, so the AGENTS.md index is not rendered — the manifest must not claim
+    those documents are listed anywhere."""
+    import os
+
+    (project / ".hermes.md").write_text("hermes rules")
+    (project / "pkg").mkdir()
+    (project / "pkg" / "AGENTS.md").write_text("# Package rules\n")
+    home = tmp_path_factory.mktemp("home")
+    sources = _by_label(list_context_file_sources(cwd=str(project), home_override=home))
+    assert sources[os.path.join("pkg", "AGENTS.md")]["status"] == "shadowed"
+    assert sources[os.path.join("pkg", "AGENTS.md")]["loaded"] is False
+    assert "Nested project documents" not in build_context_files_prompt(cwd=str(project), home_override=home)
