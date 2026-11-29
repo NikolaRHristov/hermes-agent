@@ -558,6 +558,24 @@ Keep secrets, raw logs, tokens, OAuth material, and unrelated transcripts out of
 tests, say so explicitly in `summary` and use `metadata` for the evidence that
 does exist, such as source URLs, issue ids, or manual review steps.
 
+### What a worker inherits from the session
+
+A card's worker runs the `kanban` surface, which inherits the interactive (`tui`) policy. For the
+card's workspace directory it gets what `hermes --tui --in <workspace>` would get there: the same
+toolsets (including `project`), the same project context files — including the nested `AGENTS.md`
+documents a repository keeps beside its packages — `SOUL.md`, memory, and the coding posture when
+the profile is on `agent.coding_context: focus`. A repository that documents itself per package is
+therefore readable by the worker without the card restating any of it.
+
+Two differences are deliberate and stay:
+
+- **`clarify` never waits for a human.** A worker turn is finite, so the tool answers at once with
+  the headless reply (pick the best option and continue) instead of parking the card on a prompt.
+- **The background review is off by default.** The worker's agent is retired as soon as its turn
+  returns, so a review thread would be cut off mid-write. Set
+  `auxiliary.background_review.managed_workers: true` to give workers the review an interactive
+  session gets; the turn then waits (bounded) for it before retiring.
+
 ### The worker lifecycle
 
 Every profile that works kanban tasks automatically gets the worker lifecycle — it's injected into the worker's system prompt at spawn (the `KANBAN_GUIDANCE` block), so there is **nothing to install or configure**. It teaches the worker the full lifecycle in **tool calls**, not CLI commands:
