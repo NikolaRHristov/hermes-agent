@@ -1,8 +1,8 @@
 """A managed kanban worker runs the surface its card's directory would get.
 
 The owner's rule is that worker cards ARE normal cards: ``hermes --yolo --tui --in <dir>`` and the
-worker of a card in ``<dir>`` must derive the same agent. This compares the two constructions — the
-in-process turn's ``_build_fresh_agent`` and the worker's ``managed_worker.execute`` — instead of
+worker of a card in ``<dir>`` must derive the same agent. This compares the two constructions - the
+in-process turn's ``_build_fresh_agent`` and the worker's ``managed_worker.execute`` - instead of
 restating a list of flags, so a surface that drifts apart again fails here.
 """
 import json
@@ -176,7 +176,7 @@ def test_a_worker_receipt_from_before_the_surface_had_a_name_still_restores(tmp_
 
 
 def test_the_worker_and_an_interactive_session_read_the_same_project_context(tmp_path):
-    """The user-visible half of parity: one directory, one prompt — including the nested documents
+    """The user-visible half of parity: one directory, one prompt - including the nested documents
     a root-level session now discovers."""
     from agent.prompt_builder import build_context_files_prompt
 
