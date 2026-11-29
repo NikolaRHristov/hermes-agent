@@ -9,11 +9,12 @@ import json
 import logging
 import os
 import queue
+import subprocess
 import sys
 import threading
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, NamedTuple, Optional
 
 from hermes_constants import (
     get_hermes_home, get_scratch_dir, get_skills_dir, is_wsl, reset_hermes_home_override, set_hermes_home_override,
@@ -1607,8 +1608,27 @@ def _project_root(cwd_path: Path, directory: Optional[Path] = None) -> Path:
     return _containment_root(_find_git_root(cwd_path) or cwd_path.resolve(), (directory or cwd_path).resolve())
 
 
-# ``(label, path, content)``; content None = refused by containment (``_read_context_file``).
-_ContextCandidate = tuple[str, Path, Optional[str]]
+class _ContextCandidate(NamedTuple):
+    """One context file the discovery walk considered.
+
+    ``content`` is None when containment refused the file (``_read_context_file``), "" when it is
+    missing, empty or unreadable; neither is ever loaded. *capped* marks a nested file the
+    ``context_files.nested_max_bytes`` limit shortened, so ``/context`` can report it as truncated
+    instead of re-deriving that from the rendered prompt.
+    """
+
+    label: str
+    path: Path
+    content: Optional[str]
+    capped: bool = False
+
+
+_AGENTS_FILE_NAMES = ("AGENTS.override.md", "AGENTS.md", "agents.md")
+
+# ``context_files`` bounds the nested half of the AGENTS.md chain. A repository that documents each
+# package carries dozens of these files, and the system prompt is a cached prefix: unbounded
+# discovery would turn a monorepo into an arbitrary, order-dependent prompt.
+_NESTED_CONTEXT_DEFAULTS = {"nested_depth": 3, "nested_max_files": 12, "nested_max_bytes": 8192}
 
 
 def _hermes_md_candidates(cwd_path: Path) -> list[_ContextCandidate]:
@@ -1617,33 +1637,148 @@ def _hermes_md_candidates(cwd_path: Path) -> list[_ContextCandidate]:
     if path is None:
         return []
     label = str(path.relative_to(cwd_path)) if path.is_relative_to(cwd_path) else path.name
-    return [(label, path, _read_context_file(path, _project_root(cwd_path, path.parent)))]
+    return [_ContextCandidate(label, path, _read_context_file(path, _project_root(cwd_path, path.parent)))]
+
+
+def _nested_context_limits() -> tuple[int, int, int]:
+    """``(depth, max_files, max_bytes)`` from config.yaml ``context_files``; defaults when unset.
+
+    A malformed value is named in the log and replaced by its default rather than silently producing
+    a walk nobody asked for — a ``nested_depth: "3"`` that fell back to "unbounded" would be the
+    exact prompt-size blow-up this limit exists to prevent.
+    """
+    section = _config_readonly("context_files").get("context_files")
+    section = section if isinstance(section, dict) else {}
+    limits = []
+    for key, default in _NESTED_CONTEXT_DEFAULTS.items():
+        value = section.get(key, default)
+        floor = 0 if key == "nested_depth" else 1
+        if type(value) is not int or value < floor:
+            logger.warning("context_files.%s must be an integer >= %d; using %d (got %r)", key, floor, default, value)
+            value = default
+        limits.append(value)
+    return limits[0], limits[1], limits[2]
+
+
+def _git_ignored_paths(root: Path, paths: list[Path]) -> set[Path]:
+    """The subset of *paths* git ignores, by git's own rules — never a second ignore matcher.
+
+    ``-c core.fsmonitor=false`` is the same override ``tools/file_operations_search.py`` uses: git
+    would otherwise run whatever program the searched repo's own config names. One batched call; a
+    host without git, or a directory git refuses to inspect, contributes nothing and the name-based
+    prune still applies.
+    """
+    if not paths:
+        return set()
+    relative = [path.relative_to(root).as_posix() for path in paths]
+    try:
+        proc = subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "-C", str(root), "check-ignore", "--stdin", "-z"],
+            input="\0".join(relative) + "\0", capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.debug("git check-ignore unavailable under %s: %s", root, exc)
+        return set()
+    if proc.returncode not in (0, 1):  # 1 is git's "nothing here is ignored", not a failure
+        logger.debug("git check-ignore failed under %s (exit %s): %s", root, proc.returncode, proc.stderr.strip())
+        return set()
+    return {root / name for name in proc.stdout.split("\0") if name}
+
+
+def _nested_agents_md_directories(root: Path) -> list[Path]:
+    """Directories below *root* that hold an AGENTS.md-family file, ordered by depth then path.
+
+    A session that starts AT the git root — every managed kanban worker's cwd — otherwise sees only
+    the root file, so a repository that documents each package hands that session none of its
+    per-package guidance. Bounded by ``context_files`` and pruned before descending: the walk is the
+    cost the limits exist to cap.
+    """
+    depth, max_files, _ = _nested_context_limits()
+    if depth <= 0:
+        return []
+    found: list[Path] = []
+    for dirpath, dirnames, _files in os.walk(root, topdown=True, followlinks=False):
+        directory = Path(dirpath)
+        # Dot-directories hold VCS internals, caches and tool state (`.git`, `.venv`), never project
+        # instructions; SEARCH_PRUNE_DIR_NAMES is the same prune list search and subdirectory hints use.
+        dirnames[:] = [name for name in dirnames if not name.startswith(".") and name not in _nested_prune_names()]
+        if directory == root:
+            continue
+        if len(directory.relative_to(root).parts) >= depth:
+            dirnames[:] = []
+        if any(_is_file_or_denied(directory / name) for name in _AGENTS_FILE_NAMES):
+            found.append(directory)
+    ordered = sorted(found, key=lambda path: (len(path.relative_to(root).parts), path.relative_to(root).as_posix()))
+    ignored = _git_ignored_paths(root, ordered)
+    return [directory for directory in ordered if directory not in ignored][:max_files]
+
+
+def _nested_prune_names() -> frozenset:
+    """The shared search prune list plus ``Target``: a Rust workspace capitalises its build tree, so on
+    a case-sensitive host ``Target/`` is not ``target/`` and would otherwise be walked."""
+    from agent.search_policy import SEARCH_PRUNE_DIR_NAMES
+    return SEARCH_PRUNE_DIR_NAMES | {"Target"}
+
+
+def _cap_nested_context(content: str, path: Path, label: str, max_bytes: int) -> str:
+    """Cut a nested file to *max_bytes* of UTF-8 and say where the rest is.
+
+    Per file, not per chain: a package document is a slice of the project, and one deep directory
+    must not spend the budget every other document shares. The note stays in the prompt because a
+    silently shortened document reads as a complete one.
+    """
+    encoded = content.encode("utf-8")
+    head = encoded[:max_bytes]
+    if b"\n" in head:  # drop the partial line (and character) a byte slice can leave behind
+        head = head[: head.rfind(b"\n") + 1]
+    note = (f"\n\n[...truncated {label}: kept the first {len(head)} of {len(encoded)} bytes "
+            f"(context_files.nested_max_bytes = {max_bytes}). Read the rest with the read_file tool: {path}]")
+    return head.decode("utf-8", "ignore").rstrip() + note
 
 
 def _agents_md_directory_chain(cwd_path: Path) -> list[Path]:
-    """Directories to check for AGENTS.md: git root first, cwd last (deeper = precedence); cwd only without a root."""
+    """Directories to check for AGENTS.md: git root first, cwd last (deeper = precedence); cwd only
+    without a root.
+
+    A cwd AT the root continues into the nested directories below it (``_nested_agents_md_directories``),
+    so a session launched at the top of a self-documenting repository receives the same per-package
+    documents a session launched in that package does.
+    """
     current = cwd_path.resolve()
     root = _find_git_root(current)
-    if root is None or root == current or not current.is_relative_to(root):
+    if root is None or not current.is_relative_to(root):
         return [current]
+    if root == current:
+        return [root, *_nested_agents_md_directories(root)]
     parts = current.relative_to(root).parts
     return [root] + [root.joinpath(*parts[: i + 1]) for i in range(len(parts))]
 
 
 def _agents_md_candidates(cwd_path: Path) -> list[_ContextCandidate]:
     """AGENTS.md chain from git root down to cwd; per directory the first NON-EMPTY of ``AGENTS.override.md`` /
-    ``AGENTS.md`` / ``agents.md`` wins (empty or unreadable files are listed but fall through)."""
+    ``AGENTS.md`` / ``agents.md`` wins (empty or unreadable files are listed but fall through).
+
+    Files the nested walk found are cut to ``context_files.nested_max_bytes``; the ancestor chain of a
+    cwd below the root keeps its historical, uncapped behaviour.
+    """
     cwd_resolved = cwd_path.resolve()
+    chain = _agents_md_directory_chain(cwd_resolved)
+    root = _find_git_root(cwd_resolved)
+    nested = set(chain[1:]) if root is not None and root == cwd_resolved else set()
+    max_bytes = _nested_context_limits()[2]
     found: list[_ContextCandidate] = []
-    for directory in _agents_md_directory_chain(cwd_resolved):
-        root = _project_root(cwd_resolved, directory)
-        for name in ("AGENTS.override.md", "AGENTS.md", "agents.md"):
+    for directory in chain:
+        project_root = _project_root(cwd_resolved, directory)
+        for name in _AGENTS_FILE_NAMES:
             candidate = directory / name
             if not _exists_or_denied(candidate):
                 continue
-            content = _read_context_file(candidate, root)
+            content = _read_context_file(candidate, project_root)
             label = name if directory == cwd_resolved else os.path.relpath(candidate, cwd_resolved)
-            found.append((label, candidate, content))
+            capped = bool(content) and directory in nested and len(content.encode("utf-8")) > max_bytes
+            if content and capped:
+                content = _cap_nested_context(content, candidate, label, max_bytes)
+            found.append(_ContextCandidate(label, candidate, content, capped))
             if content:
                 break  # first name match wins per directory
     return found
@@ -1658,7 +1793,7 @@ def _claude_md_candidates(cwd_path: Path) -> list[_ContextCandidate]:
         if not _exists_or_denied(candidate):
             continue
         content = _read_context_file(candidate, root)
-        found.append((name, candidate, content))
+        found.append(_ContextCandidate(name, candidate, content))
         if content:
             break
     return found
@@ -1671,7 +1806,8 @@ def _cursorrules_candidates(cwd_path: Path) -> list[_ContextCandidate]:
     if _is_dir_or_denied(cursor_rules_dir):
         candidates += [(f".cursor/rules/{f.name}", f) for f in sorted(cursor_rules_dir.glob("*.mdc"))]
     root = _project_root(cwd_path)
-    return [(label, path, _read_context_file(path, root)) for label, path in candidates if _exists_or_denied(path)]
+    return [_ContextCandidate(label, path, _read_context_file(path, root))
+            for label, path in candidates if _exists_or_denied(path)]
 
 
 # Project-context types in priority order: the first type with any non-empty file wins, later types are
@@ -1685,11 +1821,12 @@ _CONTEXT_FILE_CANDIDATES = {
 }
 
 
-def discover_context_files(cwd_path: Path) -> list[tuple[str, str, Path, Optional[str]]]:
-    """Every project-context file on disk as ``(kind, label, path, content)`` in priority order.
-    ``content == ""`` means empty or unreadable, ``None`` refused by containment; neither is ever loaded."""
-    return [(kind, label, path, content)
-            for kind, finder in _CONTEXT_FILE_CANDIDATES.items() for label, path, content in finder(cwd_path)]
+def discover_context_files(cwd_path: Path) -> list[tuple[str, str, Path, Optional[str], bool]]:
+    """Every project-context file on disk as ``(kind, label, path, content, capped)`` in priority order.
+    ``content == ""`` means empty or unreadable, ``None`` refused by containment; neither is ever loaded,
+    and *capped* says the nested byte limit shortened what the prompt receives."""
+    return [(kind, candidate.label, candidate.path, candidate.content, candidate.capped)
+            for kind, finder in _CONTEXT_FILE_CANDIDATES.items() for candidate in finder(cwd_path)]
 
 
 def _context_cwd_path(cwd: Optional[str]) -> Optional[Path]:
@@ -1717,7 +1854,7 @@ def _project_context_suppressed(cwd: Optional[str], cwd_path: Path, allow_instal
 
 def _load_hermes_md(cwd_path: Path, context_length: Optional[int] = None) -> str:
     """.hermes.md / HERMES.md — nearest match walking up to the git root."""
-    for label, path, content in _hermes_md_candidates(cwd_path):
+    for label, path, content, _capped in _hermes_md_candidates(cwd_path):
         if content:
             return _context_section(_strip_yaml_frontmatter(content), label, ".hermes.md", path, context_length)
     return ""
@@ -1731,12 +1868,14 @@ def _load_agents_md(cwd_path: Path, context_length: Optional[int] = None) -> str
     ``AGENTS.override.md`` wins over ``AGENTS.md`` so a developer can keep a personal, typically-gitignored
     override next to the committed project instructions without editing the tracked file (same convention as
     earendil-works/pi#7681). Identical content encountered again further down the chain (copied or symlinked
-    files) is deduplicated. With a single match — the common case, and always the case outside a git repo —
+    files) is deduplicated. A cwd AT the git root also contributes the nested directories below it
+    (bounded by ``context_files``), so a session that starts at the top of a self-documenting repository
+    receives its per-package documents instead of only the root file. With a single match — the common case, and always the case outside a git repo —
     output is identical to the historical single-file behavior.
     """
     sections: list[str] = []
     seen_content: set = set()
-    for label, candidate, content in _agents_md_candidates(cwd_path):
+    for label, candidate, content, _capped in _agents_md_candidates(cwd_path):
         if content and content not in seen_content:  # else: empty, or an identical copy along the chain
             seen_content.add(content)
             sections.append(_context_section(content, label, label, candidate, context_length))
@@ -1749,7 +1888,7 @@ def _load_agents_md(cwd_path: Path, context_length: Optional[int] = None) -> str
 
 def _load_claude_md(cwd_path: Path, context_length: Optional[int] = None) -> str:
     """CLAUDE.md / claude.md — cwd only."""
-    for name, path, content in _claude_md_candidates(cwd_path):
+    for name, path, content, _capped in _claude_md_candidates(cwd_path):
         if content:
             return _context_section(content, name, "CLAUDE.md", path, context_length)
     return ""
@@ -1759,7 +1898,7 @@ def _load_cursorrules(cwd_path: Path, context_length: Optional[int] = None) -> s
     """.cursorrules + .cursor/rules/*.mdc — cwd only, concatenated."""
     cursorrules_content = "".join(
         f"## {label}\n\n{_scan_context_content(content, label)}\n\n"
-        for label, _path, content in _cursorrules_candidates(cwd_path) if content
+        for label, _path, content, _capped in _cursorrules_candidates(cwd_path) if content
     )
     if not cursorrules_content:
         return ""
@@ -1774,7 +1913,8 @@ def build_context_files_prompt(
     """Discover and load context files for the system prompt (each capped, see ``_get_context_file_max_chars``).
 
     Only ONE project context type loads, first found wins: .hermes.md/HERMES.md (walk to git root) →
-    AGENTS.md chain (git root → cwd) → CLAUDE.md (cwd) → .cursorrules + .cursor/rules/*.mdc (cwd). SOUL.md
+    AGENTS.md chain (git root → cwd, and the nested directories under a cwd that IS the root) → CLAUDE.md
+    (cwd) → .cursorrules + .cursor/rules/*.mdc (cwd). SOUL.md
     from HERMES_HOME is independent and always included unless *skip_soul* (already the identity slot).
     """
     from agent.safe_worker_policy import safe_worker_enabled
