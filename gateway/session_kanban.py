@@ -56,23 +56,28 @@ def build_kanban_policy(connection, params, config):
         goal_text='\n\n'.join(p for p in (task.title, task.body) if p), context=context,
         max_runtime_seconds=task.max_runtime_seconds, accept_hooks=True)
     context['db'] = str(path)
-    request = json.loads(policy.request_json)
-    request.update(source='kanban', board=board, task_id=task.id, run_id=task.current_run_id)
-    return replace(policy, source='kanban', platform='cli', toolsets=tuple(sorted(set(policy.toolsets) | {'kanban'})),
+    request = json.loads(policy.request_json)  # source='kanban' came from the launch params above
+    request.update(board=board, task_id=task.id, run_id=task.current_run_id)
+    return replace(policy, toolsets=tuple(sorted(set(policy.toolsets) | {'kanban'})),
                    request_json=json.dumps(request, sort_keys=True), kanban_json=json.dumps(context)), private
 
 
 def kanban_launch_policy(task, cwd, config, private=None):
     """The launch policy a claimed card runs, its model resolved by ``task_model`` (shared with the
     dispatcher's pre-spawn refusal). Refuses ``invalid_params`` (field ``model``) only when nothing
-    can name one, before a receipt or a worker exists."""
+    can name one, before a receipt or a worker exists.
+
+    Built as the ``kanban`` surface from the start, with the same coding-posture probe a client's
+    ``session.create`` gets: a worker is the interactive session its card's directory would get, and
+    ``SURFACE_INHERITS`` carries that decision into toolsets, prompt and context files.
+    """
     from gateway.session_policy import build_policy
     from hermes_cli.kanban_worker_preflight import missing_model_detail, task_model
-    params = {'source': 'cli', 'cwd': cwd}
+    params = {'source': 'kanban', 'cwd': cwd}
     for name, value in (('model', task.model_override), ('provider', task.provider_override), ('reasoning', task.reasoning_effort)):
         if value:
             params[name] = value
-    policy = build_policy(params, config, private_secrets={} if private is None else private)
+    policy = build_policy(params, config, private_secrets={} if private is None else private, workspace_posture=True)
     if policy.model is None:
         model, unresolved = task_model(task, config)
         if unresolved:

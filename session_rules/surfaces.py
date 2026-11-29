@@ -9,10 +9,12 @@ from __future__ import annotations
 # Creation label -> agent surface. ``tool`` (third-party integrations, ``hermes chat --source tool``) and
 # ``oneshot`` (finite ``chat -q`` / ``-z`` runs) run as the CLI but keep their own stored label, so human
 # pickers hide them (INTERNAL_LISTING_SOURCES).
-SURFACES = {'cli': 'cli', 'tui': 'tui', 'gui': 'desktop', 'acp': 'acp', 'tool': 'cli', 'oneshot': 'cli'}
-# ``tool`` and ``oneshot`` stay stored under their own labels so pickers can hide them.
-# Every other creation label is rewritten to ``source='local'`` on peer refresh.
-_KEEP_STORED_LABEL = frozenset({'tool', 'oneshot'})
+SURFACES = {'cli': 'cli', 'tui': 'tui', 'gui': 'desktop', 'acp': 'acp', 'tool': 'cli', 'oneshot': 'cli',
+            'kanban': 'kanban'}
+# ``tool``, ``oneshot`` and ``kanban`` stay stored under their own labels so pickers can hide them.
+# Every other creation label is rewritten to ``source='local'`` on peer refresh; a worker's provenance
+# must survive that, and its surface inherits the interactive policy in ``gateway.session_policy``.
+_KEEP_STORED_LABEL = frozenset({'tool', 'oneshot', 'kanban'})
 STORED_AS_LOCAL = frozenset(SURFACES) - _KEEP_STORED_LABEL
 # Routing labels and the accounting placeholder: never a creating surface.
 _NOT_A_SURFACE = frozenset({None, '', 'local', 'unknown'})
