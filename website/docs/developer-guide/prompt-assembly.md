@@ -290,17 +290,18 @@ Local memory and user profile data are captured in the system prompt's **volatil
 `agent/prompt_builder.py` scans and sanitizes project context files using a **priority system** — only one type is loaded (first match wins):
 
 1. `.hermes.md` / `HERMES.md` (walks to git root)
-2. `AGENTS.md` (the git-root — CWD chain; a CWD that IS the root also walks the nested directories below it, bounded by `context_files`; subdirectories are then discovered progressively during the session via `agent/subdirectory_hints.py`)
+2. `AGENTS.md` (the git-root — CWD chain; a CWD that IS the root also lists the nested documents below it as a lazy index — path and purpose, never the body — bounded by `context_files`; subdirectories are then discovered progressively during the session via `agent/subdirectory_hints.py`)
 3. `CLAUDE.md` (CWD only)
 4. `.cursorrules` / `.cursor/rules/*.mdc` (CWD only)
 
 `SOUL.md` is loaded separately via `load_soul_md()` for the identity slot. When it loads successfully, `build_context_files_prompt(skip_soul=True)` prevents it from appearing twice.
 
-Long files are truncated before injection. A nested file found by the root-session walk is cut at
-`context_files.nested_max_bytes` (8,192 by default) with a note naming the cap and the `read_file` path to
-the rest; the walk itself is bounded by `context_files.nested_depth` (3) and `context_files.nested_max_files`
-(12), ordered by depth then path, pruned by `agent.search_policy.SEARCH_PRUNE_DIR_NAMES` and git's own
-ignore rules, and contained to the git root.
+Long files are truncated before injection. A nested document found by the root-session walk is never
+inlined: the prompt carries one index line (path + purpose) per file, and `context_files.nested_max_bytes`
+(8,192 by default) bounds the head read that finds the purpose. The walk itself is bounded by
+`context_files.nested_depth` (3) and `context_files.nested_max_files` (12), ordered by depth then path,
+pruned by `agent.search_policy.SEARCH_PRUNE_DIR_NAMES` and git's own ignore rules, and contained to the
+git root.
 
 ## Skills index
 
