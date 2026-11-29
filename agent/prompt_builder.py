@@ -1737,7 +1737,7 @@ def _agents_md_purpose(head: str) -> str:
     — a heading carrying a newline would open a section of its own. Frontmatter and a leading HTML
     comment (``<!-- pkg/AGENTS.md -->``) are skipped: they say nothing about what the document is for.
     """
-    for line in head.splitlines():
+    for line in _strip_yaml_frontmatter(head).splitlines():
         text = line.strip()
         if not text or text == "---" or (text.startswith("<!--") and text.endswith("-->")):
             continue
