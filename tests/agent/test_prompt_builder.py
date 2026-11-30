@@ -693,7 +693,7 @@ class TestCursorrulesCandidates:
             assert _cursorrules_candidates(locked) == []
         finally:
             locked.chmod(0o700)
-        assert [label for label, _p, _c in _cursorrules_candidates(proj)] == [".cursor/rules/a.mdc"]
+        assert [candidate.label for candidate in _cursorrules_candidates(proj)] == [".cursor/rules/a.mdc"]
 
 
 class TestStripYamlFrontmatter:
@@ -1121,3 +1121,155 @@ class TestContextFileReadTimeout:
 
         with pytest.raises(FileNotFoundError):
             _read_text_with_timeout(tmp_path / "missing.md", timeout=1.0)
+
+
+# =========================================================================
+# Nested AGENTS.md discovery — a session whose cwd IS the git root
+# =========================================================================
+
+
+class TestNestedAgentsMdDiscovery:
+    """A managed worker starts in the repository root, where the directory chain used to collapse to
+    the root file alone: every per-package AGENTS.md in the tree was invisible to it, forever. These
+    pin the bounded walk that now follows the root."""
+
+    @staticmethod
+    def _repo(tmp_path):
+        (tmp_path / ".git").mkdir()
+        return tmp_path
+
+    @staticmethod
+    def _limits(monkeypatch, **overrides):
+        section = {"nested_depth": 3, "nested_max_files": 12, "nested_max_bytes": 8192, **overrides}
+        monkeypatch.setattr("hermes_cli.config.load_config_readonly", lambda: {"context_files": section})
+
+    @staticmethod
+    def _write(root, rel, text):
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def test_root_session_loads_nested_documents_after_the_root(self, tmp_path):
+        root = self._repo(tmp_path)
+        (root / "AGENTS.md").write_text("Root rules.")
+        for rel in ("b/AGENTS.md", "a/AGENTS.md", "a/deep/AGENTS.md"):
+            self._write(root, rel, f"Rules for {rel}.")
+        result = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        positions = [result.index(text) for text in (
+            "Root rules.", "Rules for a/AGENTS.md.", "Rules for b/AGENTS.md.", "Rules for a/deep/AGENTS.md.")]
+        assert positions == sorted(positions)
+        # The label is the path relative to the root, so the reader knows which package a rule governs.
+        assert "## a/deep/AGENTS.md" in result
+
+    def test_order_is_deterministic_across_runs(self, tmp_path):
+        root = self._repo(tmp_path)
+        for rel in ("c/AGENTS.md", "b/AGENTS.md", "a/AGENTS.md"):  # creation order is not the answer
+            self._write(root, rel, f"Rules for {rel}.")
+        first = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        second = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        assert first == second
+        assert first.index("## a/AGENTS.md") < first.index("## b/AGENTS.md") < first.index("## c/AGENTS.md")
+
+    def test_depth_cap_bounds_the_walk(self, tmp_path, monkeypatch):
+        self._limits(monkeypatch, nested_depth=2)
+        root = self._repo(tmp_path)
+        for rel in ("one/AGENTS.md", "one/two/AGENTS.md", "one/two/three/AGENTS.md"):
+            self._write(root, rel, f"Rules for {rel}.")
+        result = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        assert "## one/two/AGENTS.md" in result
+        assert "## one/two/three/AGENTS.md" not in result
+
+    def test_zero_depth_disables_nested_discovery(self, tmp_path, monkeypatch):
+        self._limits(monkeypatch, nested_depth=0)
+        root = self._repo(tmp_path)
+        (root / "AGENTS.md").write_text("Root rules.")
+        self._write(root, "pkg/AGENTS.md", "Package rules.")
+        result = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        assert "Root rules." in result and "Package rules." not in result
+
+    def test_file_count_cap_keeps_the_shallowest_first(self, tmp_path, monkeypatch):
+        self._limits(monkeypatch, nested_max_files=2)
+        root = self._repo(tmp_path)
+        for rel in ("a/AGENTS.md", "b/AGENTS.md", "c/AGENTS.md"):
+            self._write(root, rel, f"Rules for {rel}.")
+        result = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        assert "## a/AGENTS.md" in result and "## b/AGENTS.md" in result
+        assert "## c/AGENTS.md" not in result
+
+    def test_byte_cap_shortens_the_file_and_says_where_the_rest_is(self, tmp_path, monkeypatch):
+        self._limits(monkeypatch, nested_max_bytes=64)
+        root = self._repo(tmp_path)
+        self._write(root, "pkg/AGENTS.md", "HEAD-LINE\n" + "filler line\n" * 40 + "TAIL-MARKER")
+        result = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        assert "HEAD-LINE" in result
+        assert "TAIL-MARKER" not in result
+        assert "context_files.nested_max_bytes = 64" in result
+        assert "Read the rest with the read_file tool" in result
+
+    def test_nested_override_wins_and_an_empty_one_falls_through(self, tmp_path):
+        root = self._repo(tmp_path)
+        self._write(root, "pkg/AGENTS.md", "Package rules.")
+        self._write(root, "pkg/AGENTS.override.md", "Personal override.")
+        result = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        assert "Personal override." in result and "Package rules." not in result
+        (root / "pkg" / "AGENTS.override.md").write_text("")  # empty: the next name in the same directory wins
+        assert "Package rules." in build_context_files_prompt(cwd=str(root), skip_soul=True)
+
+    @pytest.mark.require_symlinks
+    def test_a_nested_file_outside_the_root_is_refused(self, tmp_path):
+        outside = tmp_path / "outside.md"
+        outside.write_text("OUTSIDE-MARKER")
+        root = tmp_path / "repo"
+        (root / ".git").mkdir(parents=True)
+        self._write(root, "pkg/AGENTS.md", "placeholder")
+        (root / "pkg" / "AGENTS.md").unlink()
+        (root / "pkg" / "AGENTS.md").symlink_to(outside)
+        assert "OUTSIDE-MARKER" not in build_context_files_prompt(cwd=str(root), skip_soul=True)
+
+    @pytest.mark.require_symlinks
+    def test_a_symlinked_directory_is_not_descended(self, tmp_path):
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "AGENTS.md").write_text("ELSEWHERE-MARKER")
+        root = tmp_path / "repo"
+        (root / ".git").mkdir(parents=True)
+        (root / "linked").symlink_to(elsewhere, target_is_directory=True)
+        assert "ELSEWHERE-MARKER" not in build_context_files_prompt(cwd=str(root), skip_soul=True)
+
+    def test_dependency_trees_and_gitignored_directories_are_skipped(self, tmp_path):
+        import shutil
+        import subprocess as sp
+
+        if shutil.which("git") is None:
+            pytest.skip("git is required for .gitignore filtering")
+        root = tmp_path
+        sp.run(["git", "init", "-q", str(root)], check=True)
+        (root / ".gitignore").write_text("generated/\n")
+        self._write(root, "node_modules/dep/AGENTS.md", "Dependency rules.")
+        self._write(root, "generated/AGENTS.md", "Generated rules.")
+        self._write(root, "vendor/AGENTS.md", "Vendored rules.")
+        self._write(root, "pkg/AGENTS.md", "Package rules.")
+        result = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        assert "Package rules." in result
+        for skipped in ("Dependency rules.", "Generated rules.", "Vendored rules."):
+            assert skipped not in result
+
+    def test_cwd_below_the_root_keeps_the_ancestor_chain_only(self, tmp_path):
+        """The regression that matters most: a session launched INSIDE a package must not start
+        collecting its siblings now that the root case walks downward."""
+        root = self._repo(tmp_path)
+        (root / "AGENTS.md").write_text("Root rules.")
+        self._write(root, "sibling/AGENTS.md", "Sibling rules.")
+        self._write(root, "pkg/AGENTS.md", "Package rules.")
+        result = build_context_files_prompt(cwd=str(root / "pkg"), skip_soul=True)
+        assert "Root rules." in result and "Package rules." in result
+        assert "Sibling rules." not in result
+
+    def test_a_malformed_limit_falls_back_to_its_default(self, tmp_path, monkeypatch, caplog):
+        self._limits(monkeypatch, nested_depth="3")  # a string is not a depth
+        root = self._repo(tmp_path)
+        self._write(root, "one/two/AGENTS.md", "Depth two rules.")
+        with caplog.at_level(logging.WARNING):
+            result = build_context_files_prompt(cwd=str(root), skip_soul=True)
+        assert "Depth two rules." in result  # the default (3) still reaches depth 2
+        assert "context_files.nested_depth" in caplog.text

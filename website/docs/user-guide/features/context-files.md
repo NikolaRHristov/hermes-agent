@@ -14,7 +14,7 @@ Hermes Agent automatically discovers and loads context files that shape how it b
 |------|---------|-----------| 
 | **.hermes.md** / **HERMES.md** | Project instructions (highest priority) | Walks to git root |
 | **AGENTS.override.md** | Personal, per-directory override of AGENTS.md (typically gitignored) | CWD at startup + subdirectories progressively |
-| **AGENTS.md** | Project instructions, conventions, architecture | CWD at startup + subdirectories progressively |
+| **AGENTS.md** | Project instructions, conventions, architecture | git root → CWD, nested directories under a CWD at the root, then subdirectories progressively |
 | **CLAUDE.md** | Claude Code context files (also detected) | CWD at startup + subdirectories progressively |
 | **SOUL.md** | Global personality and tone customization for this Hermes instance | `HERMES_HOME/SOUL.md` only |
 | **.cursorrules** | Cursor IDE coding conventions | CWD only |
@@ -45,6 +45,34 @@ monorepo/                   (git root, cwd = packages/webapp/)
 
 <!-- no-tmp: ok — explains why /tmp is never trusted -->
 Outside a git repository, only the working directory itself is checked — parents are never consulted, so an `AGENTS.md` planted in `/tmp` or `$HOME` can't leak into unrelated sessions.
+
+### A session that starts at the git root
+
+When the working directory **is** the git root — a repository opened at its top level, and the way every
+managed Kanban worker starts — the chain continues into the directories below the root, so a repository
+that documents each package hands the session those documents too instead of only the root file:
+
+```
+monorepo/                   (git root, cwd = monorepo/)
+├── AGENTS.md              ← Loaded first (repo-wide conventions)
+├── packages/api/AGENTS.md ← Loaded second (depth 1, then lexicographic)
+├── packages/web/AGENTS.md ← Loaded third
+└── tools/cli/AGENTS.md    ← Loaded after every depth-1 directory (depth 2)
+```
+
+The walk is bounded, so the system prompt stays a fixed, deterministic prefix:
+
+| `config.yaml` key | Default | Meaning |
+|---|---|---|
+| `context_files.nested_depth` | `3` | Deepest directory below the root that is inspected; `0` turns nested discovery off |
+| `context_files.nested_max_files` | `12` | Most nested files loaded, shallowest first |
+| `context_files.nested_max_bytes` | `8192` | Per-file byte cap for a nested file; a longer file keeps its head and a note naming the cap, its full size and the `read_file` path to the rest |
+
+Order is by path depth, then lexicographically, so two runs produce the same prompt. Directories git
+ignores, and the dependency/build trees the search tools already skip (`node_modules`, `vendor`, `target`,
+`Target`, `build`, `dist`, …), are never walked, and a nested file must resolve inside the git root —
+a symlink pointing out of it is refused. A working directory *below* the root keeps the plain ancestor
+chain; nested discovery is a root-session feature.
 
 ### Progressive Subdirectory Discovery
 
@@ -128,7 +156,7 @@ Context files are loaded by `build_context_files_prompt()` in `agent/prompt_buil
 1. **Scan working directory** — checks for `.hermes.md` → `AGENTS.md` → `CLAUDE.md` → `.cursorrules` (first match wins)
 2. **Content is read** — each file is read as UTF-8 text. A file (or symlink) whose resolved target lies outside the project (the git root, else the working directory) or is on the file read deny-list is skipped. When that root is your home directory or above (a dotfiles repo at `$HOME`, or a session started in `$HOME`), the target must instead stay inside the file's own directory. Subdirectory context files follow the same rule, with the session's working directory as the root
 3. **Security scan** — content is checked for prompt injection patterns
-4. **Truncation** — files exceeding the character cap are head/tail truncated (70% head, 20% tail, with a marker in the middle). The cap is an explicit `context_file_max_chars` from config.yaml when set; otherwise it scales dynamically with the model's context window (floor 20,000 chars, ceiling 500,000)
+4. **Truncation** — files exceeding the character cap are head/tail truncated (70% head, 20% tail, with a marker in the middle). The cap is an explicit `context_file_max_chars` from config.yaml when set; otherwise it scales dynamically with the model's context window (floor 20,000 chars, ceiling 500,000). A nested file found by the root-session walk is capped separately at `context_files.nested_max_bytes` (8,192 bytes by default) and keeps a note pointing at the rest
 5. **Assembly** — all sections are combined under a `# Project Context` header
 6. **Injection** — the assembled content is added to the system prompt
 
