@@ -282,11 +282,11 @@ class GatewayKanbanWatchersMixin:
         dispatcher = _KanbanDispatcher(_kb, settings)
 
         logger.info("kanban dispatcher: embedded in gateway (interval=%.1fs)", interval)
+        from hermes_cli import kanban_db_dispatch as _kbd
         while self._running:
             try:
                 # Reap zombies before per-board work so a board DB failure
                 # cannot block cleanup of unrelated workers.
-                from hermes_cli import kanban_db_dispatch as _kbd
                 pids = await _to_thread_process_service(_kbd.reap_worker_zombies)
                 if pids:
                     logger.info("kanban dispatcher: reaped %d zombie worker(s), pids=%s", len(pids), pids)
@@ -307,8 +307,25 @@ class GatewayKanbanWatchersMixin:
                         await _to_thread_process_service(dispatcher.auto_decompose_tick, _ad_per_tick)
                     results = await _to_thread_process_service(dispatcher.tick_once)
                     any_spawned = _log_spawn_results(results)
-                    ready_pending = await _to_thread_process_service(dispatcher.ready_nonempty)
-                    bad_ticks = bad_ticks + 1 if ready_pending and not any_spawned else 0
+                    # Ready work with no spawn is a stall only when the
+                    # dispatcher had headroom to admit it: a serial board
+                    # (max_in_progress_per_profile: 1) keeps a full queue while
+                    # its one worker runs, and a WARNING every tick there is the
+                    # false alarm this check exists to avoid. The probe reads
+                    # board state, so a spawn refused below the cap still counts.
+                    ready_pending, below_cap = await _to_thread_process_service(dispatcher.stall_probe)
+                    if ready_pending and not any_spawned and below_cap:
+                        bad_ticks += 1
+                    else:
+                        if ready_pending and not any_spawned:
+                            logger.debug(
+                                "kanban dispatcher: ready work deferred by a saturated "
+                                "concurrency cap (%s); correctly idle, not a stall",
+                                _kbd.describe_suppression(
+                                    res for _slug, res in (results or [])
+                                ) or "no spawn slot",
+                            )
+                        bad_ticks = 0
                 now = int(time.time())
                 if bad_ticks >= _HEALTH_WINDOW and now - last_warn_at >= 300:
                     held = _kbd.describe_suppression(res for _slug, res in (results or []))
