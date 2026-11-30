@@ -70,7 +70,7 @@ def _resolve_platform_hint(agent: Any, platform_key: str, default_hint: str) -> 
 
 
 _TUI_EMBEDDED_PANE_CLARIFIER = (
-    " You're in its embedded terminal pane, beside the GUI chat — the user can "
+    " You're in its embedded terminal pane, beside the GUI chat - the user can "
     "select your output (Option-drag on macOS, Shift-drag elsewhere) and press "
     "Cmd/Ctrl+L to send it to the chat composer."
 )
@@ -143,7 +143,7 @@ def _frozen_plugin_prompt_sections(agent: Any) -> tuple:
 
 def _restore_plugin_prompt_sections(prompt: str) -> tuple:
     """Recover frozen section bytes from the persisted full prompt.  Only the
-    exact canonical container emitted by core is accepted — user/project text
+    exact canonical container emitted by core is accepted - user/project text
     may resemble a frame."""
     from hermes_cli.plugins import (
         MAX_SYSTEM_PROMPT_SECTION_CHARS, PLUGIN_SECTIONS_END, PLUGIN_SECTIONS_START,
@@ -188,12 +188,12 @@ def _session_start_like(agent: Any, now: Any) -> Any:
     then ``now``.  Stamps are box-local wall-clock: attach that zone first, then
     convert to ``now``'s zone so the date matches the per-turn clock.
 
-    0. the LINEAGE-ROOT session id's embedded timestamp — compaction can rotate the session id, and each
+    0. the LINEAGE-ROOT session id's embedded timestamp - compaction can rotate the session id, and each
     rotated id embeds its OWN mint time, so after months of compactions rung 1 alone would quietly re-birth
     the conversation at its latest rotation. Walking to the lineage root (same walk as
-    ``_conversation_root_id``) recovers the ORIGINAL birth stamp — a Bot Mode forever-chat keeps knowing
+    ``_conversation_root_id``) recovers the ORIGINAL birth stamp - a Bot Mode forever-chat keeps knowing
     when it was first born, across every compaction (maintainer-directed, #98426); 1. the timestamp embedded
-    in ``session_id`` (``YYYYMMDD_HHMMSS_...``) — immutable for the life of the session, so the line is
+    in ``session_id`` (``YYYYMMDD_HHMMSS_...``) - immutable for the life of the session, so the line is
     byte-stable across every rebuild boundary (preserving prefix-cache KV); 2. 3. ``now`` (initial/legacy
     build without either).
     """
@@ -237,15 +237,15 @@ def _agent_home(agent: Any) -> Optional[Path]:
     """The agent's OWN profile home, or None to use ambient resolution.
     A bound HERMES_HOME ContextVar override wins (the gateway multiplexes
     profiles over one shared session DB and binds the home per turn); else the
-    profile home of the agent's store — ground truth on threads that lost the
+    profile home of the agent's store - ground truth on threads that lost the
     ContextVar, where ambient resolution would leak the launch profile.
 
     1. Surfaces that multiplex several profiles over ONE shared session DB (the messaging gateway:
     ``gateway/run.py`` hands every agent the launch-home ``state.db`` and binds the profile home per turn
     via ``_profile_runtime_scope`` + ``copy_context``) would otherwise have the db-derived launch home STOMP
-    the correctly-bound profile — inverting the leak this helper exists to fix (found by @kshitijk4poor's
+    the correctly-bound profile - inverting the leak this helper exists to fix (found by @kshitijk4poor's
     post-merge probe on #86313). 2. Fallback: the profile home of the agent's storage handle, else the home
-    containing its ``_session_db.db_path`` (``<home>/state.db``) — ground truth on threads that lost the
+    containing its ``_session_db.db_path`` (``<home>/state.db``) - ground truth on threads that lost the
     ContextVar (ContextVars don't propagate into ``threading.Thread``), where the unbound build previously fell
     back to the launch home and leaked the default profile's skills/identity into a bot prompt.
     """
@@ -313,11 +313,61 @@ def _tool_guidance_block(agent: Any) -> Optional[str]:
     return " ".join(g for g in tool_guidance if g) or None
 
 
+def _skills_descriptions_always() -> bool:
+    """``skills.descriptions: always`` - every skill keeps its description, in every session.
+
+    The coding posture demotes non-coding categories to a names-only line to save tokens, which
+    leaves a reader with a name and no way to judge whether it applies. This switch turns that off:
+    the index stays an inventory of name + description, which is the only form a model can act on.
+    Absent or unreadable config keeps the existing posture.
+    """
+    try:
+        from hermes_cli.config import load_config
+        configured = ((load_config() or {}).get("skills") or {}).get("descriptions") or "context"
+        return str(configured).strip().lower() == "always"
+    except Exception:
+        return False
+
+
+def _skills_inventory(agent: Any) -> str:
+    """Every skill as ``name - description (path)``, for a session without the skills tools.
+
+    A worker whose toolset excludes ``skill_view`` was shown nothing at all, which is the one
+    outcome that cannot be defended: the names cost a line each and the path lets it read the file
+    with ``read_file``. The description is what makes the line judgeable, so it is never dropped.
+    """
+    try:
+        from agent.skill_utils import (extract_skill_description, get_skill_search_roots,
+                                       iter_skill_index_files, parse_frontmatter)
+    except Exception:
+        return ""
+    seen: dict[str, str] = {}
+    for _tier, root in get_skill_search_roots():
+        try:
+            for path in iter_skill_index_files(Path(root), "SKILL.md"):
+                frontmatter, _body = parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+                name = str(frontmatter.get("name") or path.parent.name).strip()
+                if name in seen:  # first tier wins, same precedence the loader uses
+                    continue
+                description = extract_skill_description(frontmatter) or ""
+                shown = str(path)
+                home = str(Path.home())
+                if shown.startswith(home):
+                    shown = "~" + shown[len(home):]
+                seen[name] = f"- {name} - {description} ({shown})" if description else f"- {name} ({shown})"
+        except OSError:
+            continue
+    if not seen:
+        return ""
+    return ("## Skills\n\nEvery skill on this machine, with the path that holds it:\n\n"
+            + "\n".join(seen[name] for name in sorted(seen)))
+
+
 def _skills_prompt(agent: Any) -> str:
     """Skills index (empty without skills tools).  Focus mode demotes non-coding
-    categories to names-only — never hidden, every name stays visible."""
+    categories to names-only - never hidden, every name stays visible."""
     if not any(name in agent.valid_tool_names for name in ['skills_list', 'skill_view', 'skill_manage']):
-        return ""
+        return _skills_inventory(agent)
     from tools import schemas as tool_schemas
     avail_toolsets = {tool_schemas.get_toolset_for_tool(tool_name) for tool_name in agent.valid_tool_names} - {None, ""}
     try:
@@ -325,6 +375,8 @@ def _skills_prompt(agent: Any) -> str:
         _compact_cats = coding_compact_skill_categories(platform=agent.platform, cwd=resolve_context_cwd())
     except Exception:
         _compact_cats = frozenset()
+    if _skills_descriptions_always():
+        _compact_cats = frozenset()  # every skill keeps its description, whatever the posture
     return _pb.build_skills_system_prompt(available_tools=agent.valid_tool_names, available_toolsets=avail_toolsets,
                                          compact_categories=_compact_cats or None, skills_dir_override=_agent_skills_dir(agent))
 
@@ -335,7 +387,7 @@ def _auto_load_parts(agent: Any) -> list[str]:
     across model switches, compression and static-prefix restoration.
 
     Same gate as ``_skills_prompt``: nothing without the skills toolset, and nothing for agents that skip
-    context files (delegate children, curator/review forks, gateway hygiene agents) — pinned skills are
+    context files (delegate children, curator/review forks, gateway hygiene agents) - pinned skills are
     operator guidance for the user's session, not payload for every internal fork."""
     if getattr(agent, "skip_context_files", False) or not any(
             name in agent.valid_tool_names for name in ("skills_list", "skill_view", "skill_manage")):
@@ -357,7 +409,7 @@ def _auto_load_parts(agent: Any) -> list[str]:
 
 
 def _bot_mode_parts(agent: Any) -> list[str]:
-    """Bot Mode teammate protocol — only in a bot's canonical "Bot Chat" session.
+    """Bot Mode teammate protocol - only in a bot's canonical "Bot Chat" session.
     Marks the prompt timeless (the volatile date line is dropped) since a birth
     date pinned in a months-long session is misinformation."""
     parts: list[str] = []
@@ -412,7 +464,7 @@ def _active_profile_line(agent: Any) -> str:
     # A non-default name is only returned when the resolved home is ALREADY
     # <root>/profiles/<name>, so the profile home is the session home itself.
     profile_home = str(_agent_home_path) if _agent_home_path is not None else str(get_hermes_home())
-    # A non-default name is only ever returned when the resolved home is ALREADY <root>/profiles/<name> —
+    # A non-default name is only ever returned when the resolved home is ALREADY <root>/profiles/<name> -
     # that is exactly how both _profile_name_for_home() and _resolve_active_profile_name() derive it. So the
     # profile home is the session home itself; appending /profiles/<name> again doubled it (#72894). The
     # default profile's data sits at the ROOT (get_default_hermes_root()), which in ambient profile mode is
@@ -422,7 +474,7 @@ def _active_profile_line(agent: Any) -> str:
         f"Active Hermes profile: {active_profile}. This session reads "
         f"and writes {profile_home}/. The default "
         f"profile's data lives at {default_root}/skills/, {default_root}/plugins/, "
-        f"{default_root}/cron/, {default_root}/memories/ — those belong to a "
+        f"{default_root}/cron/, {default_root}/memories/ - those belong to a "
         f"different session run from a different shell. Do NOT modify "
         f"another profile's skills/plugins/cron/memories unless the user "
         f"explicitly directs you to."
@@ -460,7 +512,7 @@ def _cron_delivery_hint(agent: Any) -> str:
 
     A cron agent runs as platform ``cron`` but its final response lands on the job's ``deliver``
     channel, so without this the model never learns that MEDIA: tags become Slack/Telegram
-    attachments or that tables do not render there — and a user's ``platform_hints.slack.append``
+    attachments or that tables do not render there - and a user's ``platform_hints.slack.append``
     never reached scheduled jobs at all. The scheduler publishes the primary auto-deliver target
     into the session ContextVar before the agent runs (same seam ``send_message`` routes by).
     """
@@ -504,7 +556,7 @@ def _telegram_rich_messages_enabled() -> bool:
 
 
 def _zone_bits(now: Any, tz: Any) -> list[str]:
-    """IANA key, abbreviation (if different) and UTC offset — all constant for
+    """IANA key, abbreviation (if different) and UTC offset - all constant for
     the day, so the byte-stable date line stays cacheable."""
     _iana = getattr(tz, "key", None)
     from hermes_time import safe_strftime
@@ -528,16 +580,16 @@ def _timestamp_line(agent: Any) -> str:
     _zone_suffix = f" ({', '.join(_bits)})" if _bits else ""
     _start = _session_start_like(agent, now)
     timestamp_line = f"Conversation started: {safe_strftime(_start, '%A, %B %d, %Y')}{_zone_suffix}"
-    # Second line (maintainer design, salvaging #96224's anchor): long-lived sessions — Bot Mode
-    # forever-chats, messenger channels people never close — span many days and many compactions. A lone
+    # Second line (maintainer design, salvaging #96224's anchor): long-lived sessions - Bot Mode
+    # forever-chats, messenger channels people never close - span many days and many compactions. A lone
     # birth date leads the model to believe it is still living in that old day. The prompt is rebuilt at
     # every compaction boundary, so stamp the rebuild day too: 'started' stays anchored and byte-stable, 'as
     # of' refreshes exactly when the cache prefix is already being invalidated (compaction), so the added
-    # line costs no extra cache churn. Same-day sessions skip the second line entirely — nothing to correct,
+    # line costs no extra cache churn. Same-day sessions skip the second line entirely - nothing to correct,
     # and the single-line shape stays byte-identical for the day (prefix-cache safe).
     if now.strftime("%Y%m%d") != _start.strftime("%Y%m%d"):
         timestamp_line += (f"\nToday's date (as of the last context rebuild): {safe_strftime(now, '%A, %B %d, %Y')} "
-                           "— trust this over the start date for what day it is now; query tools for exact time.")
+                           "- trust this over the start date for what day it is now; query tools for exact time.")
     if getattr(agent, "_bot_chat_timeless_prompt", False):
         timestamp_line = f"Timezone: {', '.join(_bits)}" if _bits else ""
     trailer = (("Session ID", agent.session_id if agent.pass_session_id else None), ("Model", agent.model),
@@ -719,7 +771,7 @@ def _coding_parts(agent: Any) -> tuple[list[str], list[str], list[str]]:
         if getattr(agent, "_frozen_workspace_snapshot", None) is None:
             _seed_workspace_pin(agent, cwd_key)
         pinned = getattr(agent, "_frozen_workspace_snapshot", None)
-        # "" is a real pinned value (no workspace here) — only a cwd mismatch re-probes.
+        # "" is a real pinned value (no workspace here) - only a cwd mismatch re-probes.
         replay = pinned[1] if pinned is not None and pinned[0] == cwd_key else None
         parts = coding_system_prompt_parts(platform=agent.platform, cwd=cwd, model=agent.model,
                                            valid_tool_names=agent.valid_tool_names, workspace_block=replay)
@@ -790,7 +842,7 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
     stable_parts.extend(_guidance_parts(agent))
     skills_prompt = _skills_prompt(agent)
     # Skill-pointer variant requires BOTH skill_view AND the hermes-agent skill
-    # in the rendered index (pure string check — inherits the index's stability).
+    # in the rendered index (pure string check - inherits the index's stability).
     if "skill_view" in (agent.valid_tool_names or set()) and "- hermes-agent:" in skills_prompt:
         stable_parts[_help_guidance_slot] = HERMES_AGENT_HELP_GUIDANCE
     stable_parts.extend(_alibaba_identity_part(agent))
@@ -855,7 +907,7 @@ def invalidate_system_prompt(agent: Any) -> None:
     Called after context compression events. Also reloads memory from disk so the rebuilt prompt captures
     any writes from this session, and clears the frozen plugin-section snapshot so plugins re-render at the
     same boundary (maintainer-directed, #95681 arc): a plugin section is just another prompt block carrying
-    state — freezing it while memory, skills, and guidance refresh would recreate the stale-block disease
+    state - freezing it while memory, skills, and guidance refresh would recreate the stale-block disease
     inside plugin-land. The previous bytes are stashed so a plugin whose render RAISES falls back to its
     last good section instead of vanishing (fail-open guard, not a freeze).
     """
