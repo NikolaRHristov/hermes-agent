@@ -15,6 +15,19 @@ from hermes_yaml import YAMLError
 logger = logging.getLogger(__name__)
 
 
+def describe_document(path: Path) -> str:
+    """The description a document declares, else its first heading, else ''.
+
+    One reader for the inventory the prompt shows: a document that carries front matter speaks for
+    itself, and one that does not is described by the heading a person wrote first.
+    """
+    try:
+        head = path.read_text(encoding="utf-8", errors="replace")[:4096]
+    except OSError:
+        return ""
+    return _agents_md_purpose(head, _agents_md_frontmatter(head))
+
+
 def _strip_yaml_frontmatter(content: str) -> str:
     """Drop optional ``---`` YAML frontmatter so only the markdown body is injected."""
     content = content.lstrip("\ufeff")

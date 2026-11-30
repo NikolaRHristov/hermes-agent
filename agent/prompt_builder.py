@@ -1938,6 +1938,51 @@ def _load_cursorrules(cwd_path: Path, context_length: Optional[int] = None) -> s
                              read_path=str(cwd_path / ".cursorrules"))
 
 
+def _context_mode() -> str:
+    """``context_files.mode``: ``full`` (the default) injects document bodies, ``index`` lists them.
+
+    The owner's rule is that nothing is included pre-hand: the prompt says what exists, where it is
+    and how big it is, and a model that knows what an ``AGENTS.md`` is decides for itself whether to
+    read one. ``full`` stays the default so an existing install keeps the behaviour it has.
+    """
+    try:
+        from hermes_cli.config import load_config
+        mode = ((load_config() or {}).get("context_files") or {}).get("mode") or "full"
+        return "index" if str(mode).strip().lower() == "index" else "full"
+    except Exception:  # a broken config must not change what the prompt contains
+        return "full"
+
+
+def _context_inventory(cwd_path: Path, skip_soul: bool, home_override: Path | None = None) -> str:
+    """One line per document - path, size, description - and no body text at all."""
+    from agent.nested_documents import describe_document
+
+    def line(path: Path, label: str) -> str:
+        try:
+            kilobytes = max(1, round(path.stat().st_size / 1024))
+        except OSError:
+            kilobytes = 0
+        description = describe_document(path)
+        return f"- {label} ({kilobytes} KB)" + (f" - {description}" if description else "")
+
+    found: list[str] = []
+    for finder in (_hermes_md_candidates, _agents_md_candidates, _claude_md_candidates, _cursorrules_candidates):
+        entries = [entry for entry in finder(cwd_path) if entry[1].exists()]
+        if entries:  # only ONE project context type loads - the first that has a file
+            found.extend(line(path, label) for label, path, _content, *_rest in entries)
+            if finder is _agents_md_candidates:  # the nested documents the chain no longer inlines
+                found.extend(line(cwd_path / nested.relpath, nested.relpath)
+                             for nested in _nested_agents_md_index(cwd_path))
+            break
+    if not skip_soul:
+        soul = Path(home_override or get_hermes_home()) / "SOUL.md"
+        if soul.exists():
+            found.append(line(soul, "SOUL.md"))
+    if not found:
+        return ""
+    return "# Project Context\n\n" + "\n".join(found)
+
+
 def build_context_files_prompt(
     cwd: Optional[str] = None, skip_soul: bool = False, context_length: Optional[int] = None,
     allow_install_tree_fallback: bool = False, home_override: Path | None = None,
@@ -1964,6 +2009,8 @@ def build_context_files_prompt(
         )
         sections = []
     else:
+        if _context_mode() == "index":
+            return _context_inventory(cwd_path, skip_soul, home_override)
         sections = [_load_hermes_md(cwd_path, context_length) or _load_agents_md(cwd_path, context_length)
                     or _load_claude_md(cwd_path, context_length) or _load_cursorrules(cwd_path, context_length)]
     if not skip_soul:

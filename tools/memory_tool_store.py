@@ -26,6 +26,23 @@ MEMORY_BLOCK_HEADERS = {
 ENTRY_DELIMITER = "\n§\n"
 
 
+def _lazy_mode() -> bool:
+    """``memory.mode: lazy`` - the prompt carries an inventory, not the notes.
+
+    Eager (the default, and what every existing user gets) injects the entries themselves; lazy
+    emits the file's path, entry count and size, and leaves reading it to the model. A profile with
+    fifty kilobytes of notes pays for them on every turn whether or not the task needs them, which
+    is the cost this mode exists to remove. An unreadable config is eager: failing open here would
+    silently strip a user's memory from the prompt.
+    """
+    try:
+        from hermes_cli.config import load_config
+        configured = ((load_config() or {}).get("memory") or {}).get("mode") or "eager"
+        return str(configured).strip().lower() == "lazy"
+    except Exception:  # a broken config must not change what the prompt contains
+        return False
+
+
 def _scan_memory_content(content: str) -> Optional[str]:
     """Error string if *content* matches injection/exfil patterns. Strict scope:
     memory enters the system prompt, so a poisoned entry persists across sessions."""
@@ -678,6 +695,12 @@ class MemoryStore:
             return ""
         content, sep = ENTRY_DELIMITER.join(entries), "═" * 46
         title = MEMORY_BLOCK_HEADERS["user" if target == "user" else "memory"]
+        if _lazy_mode():
+            # The inventory: where the notes are, how many, how big. The model reads the file when
+            # the task needs it, so the notes stop costing their full size on every turn.
+            kilobytes = max(1, round(len(content.encode("utf-8")) / 1024))
+            return (f"{sep}\n{title} (not included: {len(entries)} entries, {kilobytes} KB)\n"
+                    f"{sep}\n{self._path_for(target)}")
         return f"{sep}\n{title} [{self._usage_pct(target, len(content))}]\n{sep}\n{content}"
 
     @staticmethod
