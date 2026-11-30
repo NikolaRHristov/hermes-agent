@@ -313,11 +313,61 @@ def _tool_guidance_block(agent: Any) -> Optional[str]:
     return " ".join(g for g in tool_guidance if g) or None
 
 
+def _skills_descriptions_always() -> bool:
+    """``skills.descriptions: always`` - every skill keeps its description, in every session.
+
+    The coding posture demotes non-coding categories to a names-only line to save tokens, which
+    leaves a reader with a name and no way to judge whether it applies. This switch turns that off:
+    the index stays an inventory of name + description, which is the only form a model can act on.
+    Absent or unreadable config keeps the existing posture.
+    """
+    try:
+        from hermes_cli.config import load_config
+        configured = ((load_config() or {}).get("skills") or {}).get("descriptions") or "context"
+        return str(configured).strip().lower() == "always"
+    except Exception:
+        return False
+
+
+def _skills_inventory(agent: Any) -> str:
+    """Every skill as ``name - description (path)``, for a session without the skills tools.
+
+    A worker whose toolset excludes ``skill_view`` was shown nothing at all, which is the one
+    outcome that cannot be defended: the names cost a line each and the path lets it read the file
+    with ``read_file``. The description is what makes the line judgeable, so it is never dropped.
+    """
+    try:
+        from agent.skill_utils import (extract_skill_description, get_skill_search_roots,
+                                       iter_skill_index_files, parse_frontmatter)
+    except Exception:
+        return ""
+    seen: dict[str, str] = {}
+    for _tier, root in get_skill_search_roots():
+        try:
+            for path in iter_skill_index_files(Path(root), "SKILL.md"):
+                frontmatter, _body = parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+                name = str(frontmatter.get("name") or path.parent.name).strip()
+                if name in seen:  # first tier wins, same precedence the loader uses
+                    continue
+                description = extract_skill_description(frontmatter) or ""
+                shown = str(path)
+                home = str(Path.home())
+                if shown.startswith(home):
+                    shown = "~" + shown[len(home):]
+                seen[name] = f"- {name} - {description} ({shown})" if description else f"- {name} ({shown})"
+        except OSError:
+            continue
+    if not seen:
+        return ""
+    return ("## Skills\n\nEvery skill on this machine, with the path that holds it:\n\n"
+            + "\n".join(seen[name] for name in sorted(seen)))
+
+
 def _skills_prompt(agent: Any) -> str:
     """Skills index (empty without skills tools).  Focus mode demotes non-coding
     categories to names-only — never hidden, every name stays visible."""
     if not any(name in agent.valid_tool_names for name in ['skills_list', 'skill_view', 'skill_manage']):
-        return ""
+        return _skills_inventory(agent)
     import model_tools
     avail_toolsets = {model_tools.get_toolset_for_tool(tool_name) for tool_name in agent.valid_tool_names} - {None, ""}
     try:
@@ -325,6 +375,8 @@ def _skills_prompt(agent: Any) -> str:
         _compact_cats = coding_compact_skill_categories(platform=agent.platform, cwd=resolve_context_cwd())
     except Exception:
         _compact_cats = frozenset()
+    if _skills_descriptions_always():
+        _compact_cats = frozenset()  # every skill keeps its description, whatever the posture
     return _pb.build_skills_system_prompt(available_tools=agent.valid_tool_names, available_toolsets=avail_toolsets,
                                          compact_categories=_compact_cats or None, skills_dir_override=_agent_skills_dir(agent))
 
