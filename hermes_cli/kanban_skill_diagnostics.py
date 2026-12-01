@@ -2,14 +2,16 @@
 
 The defects covered here are *absences*, and an absence is silent: a skill name that
 does not resolve contributes nothing to the worker's prompt, so the worker runs with
-fewer skills and nothing anywhere says so. A diagnostic may never stop a task, so each
-check is a log line plus one task event naming exactly what will be missing - the same
-shape the dispatcher already uses for a skipped or respawn-guarded card.
+fewer skills and nothing anywhere says so; a scratch workspace holds a worker's writes
+in a directory that is deleted on completion. A diagnostic may never stop a task, so
+each check is a log line plus one task event naming exactly what will be missing - the
+same shape the dispatcher already uses for a skipped or respawn-guarded card.
 """
 
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Iterable, Optional, TYPE_CHECKING
 
@@ -19,6 +21,26 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from hermes_cli.kanban_db import Task
 
 SKILLS_EVENT = "task_skills_unresolved"
+SCRATCH_PATHS_EVENT = "scratch_workspace_relative_paths"
+
+# Extensions that make a bare ``dir/file.ext`` token read as a repository path rather
+# than prose, a version string or a URL fragment.
+_PATH_EXTENSIONS = (
+    "py", "rs", "ts", "tsx", "js", "jsx", "mjs", "cjs", "go", "rb", "java", "kt",
+    "swift", "c", "h", "cc", "cpp", "hpp", "cs", "php", "ex", "exs", "lua", "sh",
+    "bash", "zsh", "toml", "yaml", "yml", "json", "jsonc", "sql", "css", "scss",
+    "html", "vue", "svelte", "proto", "tf", "cmake", "gradle",
+)
+
+# ``./x`` and ``../x`` are relative by construction; a bare ``src/x.py`` is relative
+# because of its extension. Both refuse a match that starts inside a URL or a word.
+_EXPLICIT_RELATIVE_RE = re.compile(r"(?<![\w/])(?:\./|\.\./)[\w.@%+-]+(?:/[\w.@%+-]+)*")
+_EXTENDED_PATH_RE = re.compile(
+    r"(?<![\w/.-])(?:[\w.@%+-]+/)+[\w.@%+-]+\.(?:" + "|".join(_PATH_EXTENSIONS) + r")\b"
+)
+_PATH_HINT_RE = re.compile(
+    "(?:" + _EXPLICIT_RELATIVE_RE.pattern + ")|(?:" + _EXTENDED_PATH_RE.pattern + ")"
+)
 
 
 def _expand_entry(entry: object, home: Optional[Path]) -> Optional[Path]:
@@ -270,12 +292,60 @@ def diagnose_task_skills(
     return _emit(conn, task.id, SKILLS_EVENT, payload, message)
 
 
+def repo_relative_path_hits(body: Optional[str], *, limit: int = 4) -> list[str]:
+    """Repo-relative path tokens in *body* (``./x``, ``../x``, ``src/y.py``), deduped."""
+    hits: list[str] = []
+    for match in _PATH_HINT_RE.finditer(body or ""):
+        token = match.group(0).rstrip(".,;:)")
+        if token and token not in hits:
+            hits.append(token)
+        if len(hits) >= limit:
+            break
+    return hits
+
+
+def diagnose_scratch_workspace(
+    conn: sqlite3.Connection, task: Task, *, workspace: Optional[str] = None,
+) -> bool:
+    """Report a scratch workspace that a repo-relative task body will not survive.
+
+    A worker trusts its cwd. When the body talks about repository paths and the
+    workspace is an empty temporary directory, the work lands where it is deleted on
+    completion. Diagnostic only: the workspace kind is never changed here, and the task
+    is never blocked.
+    """
+    if (task.workspace_kind or "scratch") != "scratch" or not workspace:
+        return False
+    path = Path(workspace)
+    try:
+        if (path / ".git").exists():
+            return False
+    except OSError:
+        return False
+    hits = repo_relative_path_hits(task.body)
+    if not hits:
+        return False
+    message = (
+        f"the body references repo-relative paths ({', '.join(hits)}) but the scratch "
+        f"workspace {path} is not a repository, so writes land in a temporary directory "
+        "that is deleted when the task completes. Use a `dir` workspace to keep them"
+    )
+    return _emit(
+        conn, task.id, SCRATCH_PATHS_EVENT,
+        {"paths": hits, "workspace": str(path)},
+        message,
+    )
+
+
 def diagnose_claim(
     conn: sqlite3.Connection, task: Task, *, workspace: Optional[str] = None,
     profile_home: Optional[Path] = None,
 ) -> None:
     """Run every claim-time diagnostic. Each is independent, best-effort and non-fatal."""
-    for check in (lambda: diagnose_task_skills(conn, task, profile_home=profile_home),):
+    for check in (
+        lambda: diagnose_task_skills(conn, task, profile_home=profile_home),
+        lambda: diagnose_scratch_workspace(conn, task, workspace=workspace),
+    ):
         try:
             check()
         except Exception:
