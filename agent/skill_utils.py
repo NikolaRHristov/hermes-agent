@@ -518,6 +518,61 @@ PROJECT_SKILLS_SUBDIRS = (os.path.join(".hermes", "skills"), os.path.join(".agen
 
 _PROJECT_ROOT_MAX_DEPTH = 64  # walk-up bound for pathological cwds
 
+# Explicit anchor for a surface whose working directory is not inside a checkout. The
+# dispatcher exports it for a claimed task, so a workspace that is a bare directory still
+# resolves the project its skills live in; ``kanban.project_root`` in the live config is
+# the same decision for a surface nobody exported it for.
+KANBAN_PROJECT_ROOT_ENV = "HERMES_KANBAN_PROJECT_ROOT"
+
+
+def configured_project_root() -> Optional[Path]:
+    """``kanban.project_root`` from the live config, resolved, or None.
+
+    Config only: the dispatcher reads this to hand a worker its anchor, so an inherited
+    environment variable from whatever launched the dispatcher cannot leak through.
+    """
+    try:
+        raw = (_load_raw_config() or {}).get("kanban") or {}
+    except Exception:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    entry = raw.get("project_root")
+    if not isinstance(entry, str) or not entry.strip():
+        return None
+    try:
+        return _expand_path(entry.strip()).resolve()
+    except OSError:
+        return None
+
+
+def project_root_anchor() -> Optional[Path]:
+    """Explicit project root for a surface with no checkout above its cwd, or None.
+
+    ``HERMES_KANBAN_PROJECT_ROOT`` wins, then ``kanban.project_root``. A root that is not
+    a repository (no ``.git``) or that is the home directory is refused, exactly as the
+    cwd walk refuses them. Trust is NOT decided here: every caller still runs
+    :func:`is_project_root_trusted` on the root it gets, so an anchor cannot widen what
+    project skills may load.
+    """
+    root: Optional[Path] = None
+    raw = os.environ.get(KANBAN_PROJECT_ROOT_ENV, "").strip()
+    if raw:
+        try:
+            root = Path(os.path.expandvars(os.path.expanduser(raw))).resolve()
+        except OSError:
+            root = None
+    if root is None:
+        root = configured_project_root()
+    if root is None:
+        return None
+    try:
+        if root == Path.home().resolve() or not (root / ".git").exists():
+            return None
+    except OSError:
+        return None
+    return root
+
 
 def find_project_root(start: Optional[Path] = None) -> Optional[Path]:
     """Nearest ancestor containing ``.git`` (dir or worktree file), or None.
@@ -530,7 +585,13 @@ def find_project_root(start: Optional[Path] = None) -> Optional[Path]:
     jobs use (a cron job sets it from its per-job ``workdir`` without chdir'ing the scheduler process),
     which lets non-interactive surfaces inherit a prior interactive trust decision by project identity —
     and a surface with no workdir in a trusted repo simply resolves no project and loads nothing (#48975).
+
+    When the walk above the effective cwd finds no repository at all, the explicit anchor
+    (:func:`project_root_anchor`) is used instead: a task workspace can be a bare directory
+    while the project its skills belong to is elsewhere. An explicit *start* never consults
+    the anchor - a caller that named a directory asked about that directory.
     """
+    anchored = start is None
     try:
         if start is None:
             from agent.runtime_cwd import resolve_agent_cwd
@@ -546,11 +607,11 @@ def find_project_root(start: Optional[Path] = None) -> Optional[Path]:
                 # project-scoped; treat home itself as non-project.
                 return None if cur == home else cur
             if cur.parent == cur:
-                return None
+                break
             cur = cur.parent
     except OSError:
         pass
-    return None
+    return project_root_anchor() if anchored else None
 
 
 def _project_trusted_dirs_from_config() -> set[Path]:

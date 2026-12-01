@@ -104,6 +104,34 @@ def profile_skill_roots(profile_home: Optional[Path]) -> list[Path]:
     return roots
 
 
+def project_skill_dirs(root: Optional[Path]) -> list[Path]:
+    """Existing project-local skill dirs under *root* (``.hermes/skills``, ``.agents/skills``)."""
+    if root is None:
+        return []
+    from agent.skill_utils import PROJECT_SKILLS_SUBDIRS
+
+    dirs: list[Path] = []
+    for sub in PROJECT_SKILLS_SUBDIRS:
+        candidate = Path(root) / sub
+        try:
+            if candidate.is_dir():
+                dirs.append(candidate)
+        except OSError:
+            continue
+    return dirs
+
+
+def trusted_project_roots(profile_home: Optional[Path]) -> set[Path]:
+    """``skills.trusted_project_dirs`` as the worker's own profile reads it."""
+    cfg = _profile_skills_config(profile_home)
+    trusted: set[Path] = set()
+    for entry in cfg.get("trusted_project_dirs") or []:
+        path = _expand_entry(entry, profile_home)
+        if path is not None:
+            trusted.add(path)
+    return trusted
+
+
 def _skill_aliases(skill_md: Path, root: Path) -> set[str]:
     """The identifiers a load accepts for one skill: declared name, dir name, rel path."""
     aliases = {skill_md.parent.name}
@@ -171,18 +199,45 @@ def _emit(conn: sqlite3.Connection, task_id: str, kind: str, payload: dict, mess
 
 def unresolved_task_skills(
     skills: Iterable[str], *, profile_home: Optional[Path],
-) -> tuple[list[str], list[str]]:
-    """``(unresolved_names, searched_roots)`` for a task's requested skill names."""
+    project_root: Optional[Path] = None,
+) -> tuple[list[str], list[str], dict[str, str]]:
+    """``(unresolved, searched_roots, found_in_untrusted_root)`` for a task's names.
+
+    *project_root* is the anchor a workspace without a checkout still resolves its
+    project skills through. When that root is trusted, its skill dirs join the search;
+    when it is not, a name found there is reported in the third element instead of
+    silently counting as resolved, because the worker will not load it either.
+    """
     requested = [str(name).strip() for name in skills if str(name).strip()]
     if not requested:
-        return [], []
+        return [], [], {}
     roots = profile_skill_roots(profile_home)
+    searched = [str(root) for root in roots]
     resolvable = skill_names_under(roots)
-    return [name for name in requested if name not in resolvable], [str(root) for root in roots]
+    blocked: dict[str, str] = {}
+    if project_root is not None:
+        try:
+            anchor = Path(project_root).resolve()
+        except OSError:
+            anchor = None
+        if anchor is not None:
+            dirs = project_skill_dirs(anchor)
+            if anchor in trusted_project_roots(profile_home):
+                resolvable.update(skill_names_under(dirs))
+                searched.extend(str(path) for path in dirs)
+            else:
+                untrusted = skill_names_under(dirs)
+                blocked = {
+                    name: str(anchor) for name in requested
+                    if name in untrusted and name not in resolvable
+                }
+    missing = [name for name in requested if name not in resolvable and name not in blocked]
+    return missing, searched, blocked
 
 
 def diagnose_task_skills(
     conn: sqlite3.Connection, task: Task, *, profile_home: Optional[Path] = None,
+    project_root: Optional[Path] = None,
 ) -> bool:
     """Report requested skill names that no skill root can serve.
 
@@ -190,18 +245,29 @@ def diagnose_task_skills(
     """
     if profile_home is None:
         profile_home = assignee_profile_home(task.assignee)
-    missing, searched = unresolved_task_skills(task.skills or [], profile_home=profile_home)
-    if not missing:
+    if project_root is None:
+        from agent.skill_utils import project_root_anchor
+
+        project_root = project_root_anchor()
+    missing, searched, blocked = unresolved_task_skills(
+        task.skills or [], profile_home=profile_home, project_root=project_root,
+    )
+    if not missing and not blocked:
         return False
-    message = (
-        "force-loaded skills will not load, the worker runs without them: "
-        + ", ".join(missing)
-    )
-    return _emit(
-        conn, task.id, SKILLS_EVENT,
-        {"skills": missing, "assignee": task.assignee, "searched": searched},
-        message,
-    )
+    details = []
+    if missing:
+        details.append("will not load: " + ", ".join(missing))
+    for name, root in sorted(blocked.items()):
+        details.append(
+            f"{name} exists under {root}, which is not in skills.trusted_project_dirs, "
+            "so it will not load"
+        )
+    message = "force-loaded skills missing from the worker: " + "; ".join(details)
+    payload = {"skills": missing, "assignee": task.assignee, "searched": searched}
+    if blocked:
+        payload["skills_found_untrusted"] = sorted(blocked)
+        payload["untrusted_project_roots"] = sorted(set(blocked.values()))
+    return _emit(conn, task.id, SKILLS_EVENT, payload, message)
 
 
 def diagnose_claim(
