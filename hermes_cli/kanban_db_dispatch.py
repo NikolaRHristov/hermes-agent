@@ -2148,6 +2148,11 @@ def _dispatch_lane_task(
         # Force-load sdlc-review; the kanban lifecycle is already in every
         # worker's system prompt via KANBAN_GUIDANCE.
         claimed.skills = list(dict.fromkeys([*(claimed.skills or []), "sdlc-review"]))
+    # A skill name that resolves to nothing loads nothing, and the worker cannot tell
+    # the difference between "asked for one skill" and "asked for two". Name the ones
+    # that will be missing while the claim is still fresh; never drop or block them.
+    from hermes_cli.kanban_skill_diagnostics import diagnose_claim
+    diagnose_claim(conn, claimed, workspace=str(workspace))
     try:
         pid = _call_spawn_fn(spawn_fn if spawn_fn is not None else _default_spawn, claimed, str(workspace), board)
         if pid:
