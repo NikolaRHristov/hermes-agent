@@ -1885,6 +1885,24 @@ def resolve_max_in_progress(configured: Optional[int]) -> Optional[int]:
     return derive_default_max_in_progress()
 
 
+def project_root_env() -> dict[str, str]:
+    """Worker env that anchors project-skill discovery for a non-checkout workspace.
+
+    A task workspace can be a bare directory while the project its skills belong to is a
+    real checkout elsewhere. ``kanban.project_root`` names that checkout; the worker
+    reads the variable in ``agent.skill_utils.project_root_anchor`` and still applies the
+    ``skills.trusted_project_dirs`` check, so the anchor cannot widen what may load.
+    Empty when nothing is configured, which leaves every worker on the cwd walk alone.
+    """
+    try:
+        from agent.skill_utils import KANBAN_PROJECT_ROOT_ENV, configured_project_root
+
+        root = configured_project_root()
+    except Exception:
+        return {}
+    return {KANBAN_PROJECT_ROOT_ENV: str(root)} if root is not None else {}
+
+
 def configured_max_in_progress() -> Optional[int]:
     """Read ``kanban.max_in_progress`` from config, or None when unset/invalid.
 
@@ -2766,6 +2784,9 @@ def _default_spawn(task: Task, workspace: str, *, board: Optional[str] = None) -
     # actually happens.
     if workspace and os.path.isabs(workspace) and os.path.isdir(workspace):
         env["TERMINAL_CWD"] = workspace
+    # The workspace may not be a checkout at all (a scratch dir). Name the project the
+    # task's skills live in so project-skill discovery has something to anchor on.
+    env.update(project_root_env())
     if task.branch_name:
         env["HERMES_KANBAN_BRANCH"] = task.branch_name
     if task.current_run_id is not None:

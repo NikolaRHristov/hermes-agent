@@ -250,3 +250,77 @@ class TestQuarantine:
         su.is_quarantined_project_skill(evil_dir / "SKILL.md")
         assert not (project_env["repo"] / ".hermes" / "skills" / ".scan-cache").exists()
         assert (project_env["home"] / "cache" / "project_skill_scans").exists()
+
+
+class TestProjectRootAnchor:
+    """A workspace with no checkout of its own still resolves its project's skills.
+
+    The anchor is what a claimed task gets: its workspace can be a bare directory while
+    the project the task's skills belong to is a checkout somewhere else.
+    """
+
+    @pytest.fixture
+    def anchor_env(self, tmp_path, monkeypatch):
+        repo = tmp_path / "proj"
+        skill = repo / ".hermes" / "skills" / "repo-skill"
+        skill.mkdir(parents=True)
+        (repo / ".git").mkdir()
+        (skill / "SKILL.md").write_text(
+            "---\nname: repo-skill\ndescription: from repo\n---\nbody\n"
+        )
+        scratch = tmp_path / "scratch"
+        scratch.mkdir()
+        home = tmp_path / ".hermes"
+        (home / "skills").mkdir(parents=True)
+        (home / "config.yaml").write_text("skills:\n  external_dirs: []\n")
+        monkeypatch.setenv("HERMES_HOME", str(home))
+        monkeypatch.delenv(su.KANBAN_PROJECT_ROOT_ENV, raising=False)
+        monkeypatch.chdir(scratch)
+        su._external_dirs_cache_clear()
+        yield {"home": home, "repo": repo, "scratch": scratch,
+               "config": home / "config.yaml"}
+        su._external_dirs_cache_clear()
+
+    def test_env_anchor_resolves_a_workspace_with_no_repo(self, anchor_env, monkeypatch):
+        monkeypatch.setenv(su.KANBAN_PROJECT_ROOT_ENV, str(anchor_env["repo"]))
+        assert su.find_project_root() == anchor_env["repo"].resolve()
+
+    def test_no_anchor_keeps_the_previous_behaviour(self, anchor_env):
+        assert su.find_project_root() is None
+
+    def test_cwd_repository_still_wins(self, anchor_env, monkeypatch):
+        monkeypatch.setenv(su.KANBAN_PROJECT_ROOT_ENV, str(anchor_env["repo"]))
+        monkeypatch.chdir(anchor_env["repo"])
+        assert su.find_project_root() == anchor_env["repo"].resolve()
+
+    def test_anchor_that_is_not_a_repository_is_refused(self, anchor_env, monkeypatch):
+        plain = anchor_env["scratch"] / "plain"
+        plain.mkdir()
+        monkeypatch.setenv(su.KANBAN_PROJECT_ROOT_ENV, str(plain))
+        assert su.find_project_root() is None
+
+    def test_explicit_start_never_consults_the_anchor(self, anchor_env, monkeypatch):
+        monkeypatch.setenv(su.KANBAN_PROJECT_ROOT_ENV, str(anchor_env["repo"]))
+        assert su.find_project_root(start=anchor_env["scratch"]) is None
+
+    def test_config_anchor_applies_when_the_env_is_absent(self, anchor_env):
+        anchor_env["config"].write_text(
+            "skills:\n  external_dirs: []\n"
+            f"kanban:\n  project_root: '{anchor_env['repo']}'\n"
+        )
+        su._external_dirs_cache_clear()
+        assert su.project_root_anchor() == anchor_env["repo"].resolve()
+
+    def test_anchor_does_not_bypass_trust(self, anchor_env, monkeypatch):
+        monkeypatch.setenv(su.KANBAN_PROJECT_ROOT_ENV, str(anchor_env["repo"]))
+        assert su.get_project_skills_dirs() == []
+        assert su.get_untrusted_project_skills_root() is not None
+
+        anchor_env["config"].write_text(
+            "skills:\n  external_dirs: []\n"
+            f"  trusted_project_dirs: ['{anchor_env['repo']}']\n"
+        )
+        su._external_dirs_cache_clear()
+        assert su.get_project_skills_dirs() == [
+            (anchor_env["repo"] / ".hermes" / "skills").resolve()
+        ]
