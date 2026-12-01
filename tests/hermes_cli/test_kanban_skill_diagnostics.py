@@ -127,3 +127,72 @@ def test_dispatch_reports_and_still_spawns(kanban_home, profile_home, monkeypatc
     assert payloads[0] is not None
     assert payloads[0]["skills"] == ["no-such-skill"]
     assert payloads[0]["searched"], "the event names where the dispatcher looked"
+
+
+def _project_with_skill(root: Path, name: str) -> Path:
+    skill = root / ".hermes" / "skills" / name
+    skill.mkdir(parents=True)
+    (root / ".git").mkdir(exist_ok=True)
+    (skill / "SKILL.md").write_text(
+        f"---\nname: {name}\ndescription: from the project\n---\n\nBody.\n",
+        encoding="utf-8",
+    )
+    return root
+
+
+def test_skill_in_a_trusted_project_root_resolves(kanban_home, tmp_path):
+    """The anchor joins the search, so a project skill on the anchored root is fine."""
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    repo = _project_with_skill(tmp_path / "proj", "project-skill")
+    (profile / "config.yaml").write_text(
+        f"skills:\n  trusted_project_dirs: ['{repo}']\n", encoding="utf-8"
+    )
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="demo", assignee="default", skills=["project-skill"])
+        task = kb.get_task(conn, tid)
+        assert task is not None
+        assert ksd.diagnose_task_skills(
+            conn, task, profile_home=profile, project_root=repo) is False
+        kinds = _kinds(conn, tid)
+    assert ksd.SKILLS_EVENT not in kinds
+
+
+def test_skill_in_an_untrusted_project_root_is_named_with_the_reason(kanban_home, tmp_path):
+    """Found but unusable is a different finding from missing, and says so."""
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    repo = _project_with_skill(tmp_path / "proj", "project-skill")
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="demo", assignee="default",
+                             skills=["project-skill", "nowhere-skill"])
+        task = kb.get_task(conn, tid)
+        assert task is not None
+        assert ksd.diagnose_task_skills(
+            conn, task, profile_home=profile, project_root=repo) is True
+        payloads = [event.payload for event in kb.list_events(conn, tid)
+                    if event.kind == ksd.SKILLS_EVENT]
+    assert len(payloads) == 1
+    assert payloads[0] is not None
+    assert payloads[0]["skills"] == ["nowhere-skill"]
+    assert payloads[0]["skills_found_untrusted"] == ["project-skill"]
+    assert payloads[0]["untrusted_project_roots"] == [str(repo.resolve())]
+
+
+def test_project_root_env_is_empty_without_config(kanban_home):
+    from agent import skill_utils
+
+    skill_utils._external_dirs_cache_clear()
+    assert kbd.project_root_env() == {}
+
+
+def test_project_root_env_exports_the_configured_root(kanban_home, tmp_path):
+    from agent import skill_utils
+
+    repo = tmp_path / "proj"
+    repo.mkdir()
+    (kanban_home / "config.yaml").write_text(
+        f"kanban:\n  project_root: '{repo}'\n", encoding="utf-8"
+    )
+    skill_utils._external_dirs_cache_clear()
+    assert kbd.project_root_env() == {skill_utils.KANBAN_PROJECT_ROOT_ENV: str(repo.resolve())}
