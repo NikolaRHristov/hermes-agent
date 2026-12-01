@@ -196,3 +196,106 @@ def test_project_root_env_exports_the_configured_root(kanban_home, tmp_path):
     )
     skill_utils._external_dirs_cache_clear()
     assert kbd.project_root_env() == {skill_utils.KANBAN_PROJECT_ROOT_ENV: str(repo.resolve())}
+
+
+def test_repo_relative_path_hits_reads_paths_not_prose():
+    body = (
+        "Edit `src/app.py` and ./scripts/build.sh, then check ../lib/core.rs. "
+        "See https://example.com/docs/guide.md for context; the 2/3 split is fine."
+    )
+    hits = ksd.repo_relative_path_hits(body)
+    assert "src/app.py" in hits
+    assert "./scripts/build.sh" in hits
+    assert "../lib/core.rs" in hits
+    assert not any("example.com" in hit for hit in hits), hits
+    assert "2/3" not in hits
+
+
+def test_scratch_workspace_with_repo_paths_is_reported(kanban_home, tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="demo", assignee="default",
+                             body="Change src/app.py and run ./scripts/test.sh",
+                             workspace_kind="scratch")
+        task = kb.get_task(conn, tid)
+        assert task is not None
+        assert ksd.diagnose_scratch_workspace(conn, task, workspace=str(workspace)) is True
+        payloads = [event.payload for event in kb.list_events(conn, tid)
+                    if event.kind == ksd.SCRATCH_PATHS_EVENT]
+    assert len(payloads) == 1
+    assert payloads[0] is not None
+    assert payloads[0]["paths"] == ["src/app.py", "./scripts/test.sh"]
+    assert payloads[0]["workspace"] == str(workspace)
+
+
+def test_workspace_that_is_a_repository_is_not_reported(kanban_home, tmp_path):
+    workspace = tmp_path / "ws"
+    (workspace / ".git").mkdir(parents=True)
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="demo", assignee="default",
+                             body="Change src/app.py", workspace_kind="scratch")
+        task = kb.get_task(conn, tid)
+        assert task is not None
+        assert ksd.diagnose_scratch_workspace(conn, task, workspace=str(workspace)) is False
+        kinds = _kinds(conn, tid)
+    assert ksd.SCRATCH_PATHS_EVENT not in kinds
+
+
+@pytest.mark.parametrize("kind", ["dir", "worktree"])
+def test_preserved_workspace_kinds_are_not_reported(kanban_home, tmp_path, kind):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="demo", assignee="default",
+                             body="Change src/app.py", workspace_kind=kind,
+                             workspace_path=str(workspace))
+        task = kb.get_task(conn, tid)
+        assert task is not None
+        assert ksd.diagnose_scratch_workspace(conn, task, workspace=str(workspace)) is False
+
+
+def test_body_without_paths_is_not_reported(kanban_home, tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="demo", assignee="default",
+                             body="Summarise the incident report for the week",
+                             workspace_kind="scratch")
+        task = kb.get_task(conn, tid)
+        assert task is not None
+        assert ksd.diagnose_scratch_workspace(conn, task, workspace=str(workspace)) is False
+
+
+def test_scratch_finding_is_written_once(kanban_home, tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="demo", assignee="default",
+                             body="Change src/app.py", workspace_kind="scratch")
+        task = kb.get_task(conn, tid)
+        assert task is not None
+        for _ in range(3):
+            ksd.diagnose_scratch_workspace(conn, task, workspace=str(workspace))
+        kinds = _kinds(conn, tid)
+    assert kinds.count(ksd.SCRATCH_PATHS_EVENT) == 1
+
+
+def test_dispatch_reports_scratch_workspace_and_still_spawns(
+    kanban_home, profile_home, monkeypatch, all_assignees_spawnable,
+):
+    """End to end: the card keeps its scratch workspace, is spawned, and says why that is risky."""
+    monkeypatch.setattr(ksd, "assignee_profile_home", lambda _assignee: profile_home)
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="demo", assignee="default",
+                             body="Fix src/app.py, then run ./scripts/test.sh",
+                             workspace_kind="scratch")
+        res = kbd.dispatch_once(conn, dry_run=False, spawn_fn=lambda _task, _ws: 4242)
+        task = kb.get_task(conn, tid)
+        payloads = [event.payload for event in kb.list_events(conn, tid)
+                    if event.kind == ksd.SCRATCH_PATHS_EVENT]
+    assert [row[0] for row in res.spawned] == [tid]
+    assert task is not None and task.workspace_kind == "scratch"
+    assert len(payloads) == 1
+    assert payloads[0] is not None
+    assert "src/app.py" in payloads[0]["paths"]
