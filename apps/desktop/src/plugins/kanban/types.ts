@@ -17,21 +17,21 @@ export interface KanbanTask {
   link_counts?: { parents: number; children: number }
   /** N-of-M child completion, or null when the task has no children. */
   progress?: null | { done: number; total: number }
-  /** Compact diagnostics rollup — present only when a card has warnings. */
+  /** Compact diagnostics rollup - present only when a card has warnings. */
   warnings?: null | { count: number; highest_severity?: null | string }
-  /** Worker liveness (present on running cards) — drives the arc + run clock. */
+  /** Worker liveness (present on running cards) - drives the arc + run clock. */
   started_at?: null | number
   /** Start of the CURRENT run row; null/absent when the task has no active
-   *  run (or the backend predates it) — the clock falls back to started_at. */
+   *  run (or the backend predates it) - the clock falls back to started_at. */
   current_run_started_at?: null | number
   worker_pid?: null | number
   last_heartbeat_at?: null | number
   /** Typed block reason set by the backend on kanban_block (one of
-   *  VALID_BLOCK_KINDS — `dependency`, `needs_input`, `capability`,
+   *  VALID_BLOCK_KINDS - `dependency`, `needs_input`, `capability`,
    *  `transient`; null for legacy/un-typed blocks). Kept across unblock, so
    *  render it as CURRENT only while status is `blocked`. */
   block_kind?: null | string
-  /** Unblock-loop counter — how many times this task re-blocked for the same
+  /** Unblock-loop counter - how many times this task re-blocked for the same
    *  reason after a human unblock. 0/absent on legacy payloads. */
   block_recurrences?: number
 }
@@ -108,7 +108,7 @@ export interface KanbanAttachment {
   size?: null | number
 }
 
-/** GET /tasks/:id `link_tasks` — one resolved row per linked task, so the UI
+/** GET /tasks/:id `link_tasks` - one resolved row per linked task, so the UI
  *  renders titles instead of raw ids. Additive: older backends omit it and
  *  the drawer falls back to shortId chips. */
 export interface KanbanLinkTask {
@@ -118,7 +118,7 @@ export interface KanbanLinkTask {
 }
 
 /** Fields present only on the detail endpoint (beyond the card's KanbanTask).
- *  `started_at`/`worker_pid`/`last_heartbeat_at` are inherited — they live on
+ *  `started_at`/`worker_pid`/`last_heartbeat_at` are inherited - they live on
  *  KanbanTask now that the board's liveness arc reads them. */
 export interface KanbanTaskFull extends KanbanTask {
   result?: null | string
@@ -137,7 +137,7 @@ export interface KanbanTaskFull extends KanbanTask {
   diagnostics?: Diagnostic[]
 }
 
-/** GET /tasks/:id — the task plus its related collections, which are SIBLINGS
+/** GET /tasks/:id - the task plus its related collections, which are SIBLINGS
  *  of `task`, not nested inside it. */
 export interface KanbanTaskDetail {
   task: KanbanTaskFull
@@ -152,7 +152,7 @@ export interface KanbanTaskDetail {
   runs: KanbanRun[]
 }
 
-/** GET /boards — every board on disk + which one is the server's current. */
+/** GET /boards - every board on disk + which one is the server's current. */
 export interface BoardMeta {
   slug: string
   name?: null | string
@@ -169,14 +169,14 @@ export interface BoardMeta {
   project_name?: null | string
 }
 
-/** POST /boards/{slug}/export — the archive the backend wrote. */
+/** POST /boards/{slug}/export - the archive the backend wrote. */
 export interface BoardExportResult {
   board: string
   archive: string
   size: number
 }
 
-/** POST /boards/import — the NEW board the archive landed as. */
+/** POST /boards/import - the NEW board the archive landed as. */
 export interface BoardImportResult {
   board: string
   name: string
@@ -188,7 +188,7 @@ export interface BoardImportResult {
   warnings: string[]
 }
 
-/** GET /projects — first-class Hermes projects available to scope a board. */
+/** GET /projects - first-class Hermes projects available to scope a board. */
 export interface KanbanProject {
   id: string
   slug: string
@@ -198,7 +198,7 @@ export interface KanbanProject {
   color?: null | string
 }
 
-/** POST /tasks/:id/estimate — rough auxiliary-model estimate (never dollars). */
+/** POST /tasks/:id/estimate - rough auxiliary-model estimate (never dollars). */
 export interface TaskEstimate {
   ok: boolean
   reason?: null | string
@@ -212,7 +212,7 @@ export interface BoardsResponse {
   current: string
 }
 
-/** GET /tasks/:id/log — the worker's stdout/stderr tail. */
+/** GET /tasks/:id/log - the worker's stdout/stderr tail. */
 export interface WorkerLog {
   exists: boolean
   size_bytes: number
@@ -220,7 +220,7 @@ export interface WorkerLog {
   truncated: boolean
 }
 
-/** GET /orchestration — dispatcher knobs from config.yaml + resolved values. */
+/** GET /orchestration - dispatcher knobs from config.yaml + resolved values. */
 export interface OrchestrationSettings {
   orchestrator_profile: string
   default_assignee: string
@@ -229,7 +229,7 @@ export interface OrchestrationSettings {
   resolved_default_assignee: string
 }
 
-/** GET /profiles — the roster the decomposer routes across. */
+/** GET /profiles - the roster the decomposer routes across. */
 export interface KanbanProfile {
   name: string
   is_default: boolean
@@ -237,7 +237,7 @@ export interface KanbanProfile {
   description_auto: boolean
 }
 
-/** Column presentation — codicon + tone only. Labels + help live in i18n
+/** Column presentation - codicon + tone only. Labels + help live in i18n
  *  (plugin bundles); see `columnLabel`/`columnHelp` in i18n.ts. Order follows
  *  the backend's BOARD_COLUMNS; anything the backend adds renders via the
  *  fallback. */

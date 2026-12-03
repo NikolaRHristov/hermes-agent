@@ -1,11 +1,11 @@
 /**
- * Kanban data layer. Everything goes through `ctx.rest` — the plugin's own
+ * Kanban data layer. Everything goes through `ctx.rest` - the plugin's own
  * `/api/plugins/kanban/*` FastAPI router (`plugins/kanban/dashboard/plugin_api.py`),
  * reused as-is via the desktop's namespace-scoped REST door. No new backend.
  *
  * Fetching, caching, polling, dedupe, and invalidation are React Query's job
  * (the app's standard, via the SDK). This module owns the query keys, the REST
- * calls, and the selected-board atom — every call passes `?board=<slug>` so the
+ * calls, and the selected-board atom - every call passes `?board=<slug>` so the
  * desktop's selection never flips the server-wide current-board pointer.
  *
  * Every query key and the persisted board selection are scoped by the ACTIVE
@@ -90,7 +90,7 @@ export const $lanesByProfile = atom<boolean>(false)
  *  auto: empty lanes collapse to a rail, occupied lanes expand. Persisted. */
 export const $collapsedLanes = atom<Record<string, boolean>>({})
 
-/** Cache scope of the local pool — the SDK atom's own spelling. */
+/** Cache scope of the local pool - the SDK atom's own spelling. */
 const LOCAL_SCOPE = 'local'
 
 const KANBAN_KEY_ROOT = ['kanban'] as const
@@ -104,7 +104,7 @@ const COLLAPSED_KEY = 'collapsedLanes'
 // Last frame cursor per (connection, board) this plugin bind. The socket
 // reopens on every board switch and connection change; resuming from the last
 // frame replays only what was missed. Keyed by connection so one gateway's
-// cursor cannot resume another's stream. Cleared on bind/unbind — events that
+// cursor cannot resume another's stream. Cleared on bind/unbind - events that
 // land while the plugin is unloaded are not replayed.
 const eventCursorByBoard = new Map<string, number>()
 
@@ -125,7 +125,7 @@ function snapshotCursor(scope: string, slug: string): number | undefined {
 }
 
 /** Cursor a fresh socket starts from: the last frame this connection saw, else
- *  the cached board snapshot's tail. Undefined means nothing is known yet —
+ *  the cached board snapshot's tail. Undefined means nothing is known yet -
  *  fetch the snapshot before opening, never open at since=0. */
 function eventsSince(scope: string, slug: string): number | undefined {
   const seen = eventCursorByBoard.get(cursorKey(scope, slug))
@@ -157,7 +157,7 @@ function boardSnapshotPath(slug: string): string {
   return slug ? `/board?board=${encodeURIComponent(slug)}` : '/board'
 }
 
-/** Cache-scope id for the active connection — the segment every query key
+/** Cache-scope id for the active connection - the segment every query key
  *  embeds. `'local'` covers the pre-descriptor null; the SDK atom already
  *  reports 'local' for the local pool. For NON-rendering code (mutations,
  *  socket frames); rendering components use `useKanbanScope` so the keys they
@@ -172,21 +172,21 @@ export function useKanbanScope(): string {
 
 /** Where a request issued NOW is routed, as a cache scope. The request tag
  *  moves before the connection descriptor publishes, and React re-keys the
- *  observers later still — so between the two an observer can sit on the
+ *  observers later still - so between the two an observer can sit on the
  *  outgoing scope's key while a fetch would land on the incoming backend. */
 const routedScope = (): string => host.activeConnectionId() ?? LOCAL_SCOPE
 
 /** `enabled` for every kanban query: only fetch while the key's scope is the
  *  routed one. A switch's app-wide invalidation then leaves the outgoing
  *  observers alone (the incoming keys are already a cache miss) instead of
- *  writing the new gateway's payload under the old connection's key — which
+ *  writing the new gateway's payload under the old connection's key - which
  *  would paint on the way back. Installed as the `['kanban']` query default in
  *  `bindApi`; sites with their own `enabled` compose it. */
 export const routedToScope = (query: { queryKey: readonly unknown[] }): boolean => query.queryKey[2] === routedScope()
 
 /** One live `task_events` frame → precise cache invalidation: the board, plus
  *  each touched task's detail. The polls (8s board / 4s drawer) stay as the
- *  fallback — the socket just makes the board feel instant. */
+ *  fallback - the socket just makes the board feel instant. */
 function onEventsFrame(scope: string, slug: string, data: unknown, selectedSlug = slug): void {
   const frame = data as { cursor?: unknown; events?: CompletionEvent[] }
 
@@ -201,7 +201,7 @@ function onEventsFrame(scope: string, slug: string, data: unknown, selectedSlug 
 
   if (events?.length) {
     void queryClient.invalidateQueries({ queryKey: boardKeyPrefix(scope) })
-    // Any event can change a board's card count — keep the switcher badge honest.
+    // Any event can change a board's card count - keep the switcher badge honest.
     void queryClient.invalidateQueries({ queryKey: boardsKey(scope) })
 
     for (const taskId of new Set(events.map(event => event.task_id).filter(Boolean))) {
@@ -220,7 +220,7 @@ function onEventsFrame(scope: string, slug: string, data: unknown, selectedSlug 
   void onKanbanEventsFrame(slug, frame?.events).catch(() => undefined)
 }
 
-// A persisted, subscribable atom (the structural slice we need — avoids
+// A persisted, subscribable atom (the structural slice we need - avoids
 // importing nanostore's type just to describe one).
 interface Persisted<T> {
   get(): T
@@ -229,7 +229,7 @@ interface Persisted<T> {
 }
 
 /** Bind the plugin's doors at register time and return a disposer the host
- *  runs on unload/disable — so nothing (store sync, socket) survives a toggle
+ *  runs on unload/disable - so nothing (store sync, socket) survives a toggle
  *  or duplicates on re-enable. The events socket is pinned to a board at
  *  handshake, so a board switch closes + reopens it. */
 export function bindApi(
@@ -295,7 +295,7 @@ export function bindApi(
       // No cached tail yet. Wait for the snapshot and open at its
       // latest_event_id. A board switch or unload bumps the generation so a
       // late snapshot cannot open a stale socket. A failed fetch still opens
-      // with no since — the server starts at the tail rather than replaying.
+      // with no since - the server starts at the tail rather than replaying.
       void queryClient
         .fetchQuery({
           queryFn: () => r<KanbanBoard>(boardSnapshotPath(slug)),
@@ -415,7 +415,7 @@ function withBoard(path: string, params: Record<string, string> = {}): string {
 // ── query keys (connection- and board-scoped; scope is always segment [2]) ────
 
 /** Prefix matching every board query on one connection (all slugs, both
- *  archived views) — the mutation-settled invalidation target. */
+ *  archived views) - the mutation-settled invalidation target. */
 export const boardKeyPrefix = (scope: string) => ['kanban', 'board', scope] as const
 export const boardKey = (scope: string, slug: string, archived: boolean) =>
   [...boardKeyPrefix(scope), slug, archived] as const
@@ -438,7 +438,7 @@ export const fetchTask = async (id: string) => {
   return { ...detail, downloadAttachment }
 }
 
-/** Worker stdout/stderr tail (last 16 KiB — plenty for the drawer). */
+/** Worker stdout/stderr tail (last 16 KiB - plenty for the drawer). */
 export const fetchLog = (id: string) => call<WorkerLog>(withBoard(`/tasks/${id}/log`, { tail: '16384' }))
 
 export const fetchBoards = () => call<BoardsResponse>('/boards')
@@ -453,7 +453,7 @@ export const fetchOrchestration = () => call<OrchestrationSettings>('/orchestrat
 // ── writes ────────────────────────────────────────────────────────────────────
 
 // Every board edit nudges the dispatcher (debounced, fire-and-forget) so the
-// change takes effect NOW instead of on the next 60s tick — create a ready
+// change takes effect NOW instead of on the next 60s tick - create a ready
 // task and the worker spawns immediately, no manual "nudge" ritual. The tick
 // is lock-guarded and ~1ms when there's nothing to do, so over-nudging is
 // free; failures are non-events (the periodic tick still exists).
@@ -489,7 +489,7 @@ export const createTask = (body: Record<string, unknown>) =>
 // nudges too.
 export const deleteTask = (id: string) => nudged(call(withBoard(`/tasks/${id}`), { method: 'DELETE' }))
 
-/** One patch, many ids — independent per-id application; returns per-id
+/** One patch, many ids - independent per-id application; returns per-id
  *  outcomes so the UI can toast partial failures. */
 export const bulkTasks = (ids: string[], patch: Record<string, unknown>) =>
   nudged(
@@ -517,7 +517,7 @@ export const createBoard = (slug: string, name: string, projectId?: string) =>
   })
 
 /** Rough auxiliary-model estimate for a task (tokens + complexity). Makes a
- *  model call — gate behind an explicit user action + disclaimer. */
+ *  model call - gate behind an explicit user action + disclaimer. */
 export const estimateTask = (id: string) =>
   call<TaskEstimate>(withBoard(`/tasks/${id}/estimate`), { method: 'POST', body: {} })
 
@@ -530,14 +530,14 @@ export const estimateNew = (title: string, body: string) =>
 export const updateBoard = (slug: string, patch: Record<string, unknown>) =>
   call<{ board: BoardMeta }>(`/boards/${encodeURIComponent(slug)}`, { method: 'PATCH', body: patch })
 
-/** Archive a board to `boards/_archived/` — recoverable, and the backend
+/** Archive a board to `boards/_archived/` - recoverable, and the backend
  *  refuses to touch `default`. (`?delete=true` hard-deletes; no caller yet.) */
 export const deleteBoard = (slug: string) =>
   call<{ result: { action: string; new_path: string }; current: string }>(`/boards/${encodeURIComponent(slug)}`, {
     method: 'DELETE'
   })
 
-// Board transfer exchanges filesystem paths, not bytes — the picker runs on
+// Board transfer exchanges filesystem paths, not bytes - the picker runs on
 // the machine hosting the backend, so the backend reads and writes the file.
 
 export const exportBoard = (slug: string, output: string) =>
