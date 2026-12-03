@@ -98,23 +98,22 @@ def test_session_activity_is_a_cursor_poll(tmp_path):
     _seed_session(conn)
     conn.close()
 
-    first = ku.session_activity("s1", after_id=0, limit=2, db_path=str(db))
-    assert [m["role"] for m in first["messages"]] == ["assistant", "tool"]
-    assert first["more"] is True
-    assert first["cursor"] == first["messages"][-1]["id"]
-    # A tool preview is the useful argument, not the raw JSON blob.
-    assert first["messages"][1]["preview"].startswith("x")
+    # A fresh feed gets the NEWEST page, then polls forward from its cursor.
+    tail = ku.session_activity("s1", after_id=0, limit=2, db_path=str(db))
+    assert [m["role"] for m in tail["messages"]] == ["tool", "assistant"]
+    assert tail["more"] is True
+    assert tail["messages"][0]["preview"] == "/tmp/a.ts"
+    assert tail["cursor"] == tail["messages"][-1]["id"]
 
-    rest = ku.session_activity("s1", after_id=first["cursor"], limit=10, db_path=str(db))
-    assert rest["more"] is False
-    assert [m["tool_name"] for m in rest["messages"]] == ["terminal", "file", None]
-    assert rest["messages"][0]["preview"] == "git status --short"
-    assert rest["messages"][1]["preview"] == "/tmp/a.ts"
-    assert rest["messages"][2]["tool_calls"] == ["terminal"]
+    forward = ku.session_activity("s1", after_id=1, limit=10, db_path=str(db))
+    assert [m["tool_name"] for m in forward["messages"]] == ["terminal", "terminal", "file", None]
+    assert forward["more"] is False
+    assert forward["messages"][1]["preview"] == "git status --short"
+    assert forward["messages"][3]["tool_calls"] == ["terminal"]
 
-    empty = ku.session_activity("s1", after_id=rest["cursor"], limit=10, db_path=str(db))
+    empty = ku.session_activity("s1", after_id=forward["cursor"], limit=10, db_path=str(db))
     assert empty["messages"] == []
-    assert empty["cursor"] == rest["cursor"]
+    assert empty["cursor"] == forward["cursor"]
 
 
 def _running_task(conn: sqlite3.Connection, *, session_id: str, db_path: str) -> kb.Task:

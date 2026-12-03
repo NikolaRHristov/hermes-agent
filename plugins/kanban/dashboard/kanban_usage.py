@@ -378,14 +378,23 @@ def session_activity(
         columns = _columns(conn, "messages")
         active = " AND active=1" if "active" in columns else ""
         try:
-            rows = conn.execute(
-                "SELECT id, role, tool_name, content, tool_calls, token_count, timestamp FROM messages "
-                f"WHERE session_id=? AND id > ?{active} ORDER BY id ASC LIMIT ?",
-                (session_id, int(after_id or 0), limit + 1)).fetchall()
+            if int(after_id or 0) <= 0:
+                # A fresh feed wants the newest page (a long run's beginning is
+                # archaeology, not live context); the client then polls forward.
+                rows = conn.execute(
+                    "SELECT id, role, tool_name, content, tool_calls, token_count, timestamp FROM messages "
+                    f"WHERE session_id=?{active} ORDER BY id DESC LIMIT ?",
+                    (session_id, limit)).fetchall()[::-1]
+                more = len(rows) >= limit
+            else:
+                rows = conn.execute(
+                    "SELECT id, role, tool_name, content, tool_calls, token_count, timestamp FROM messages "
+                    f"WHERE session_id=? AND id > ?{active} ORDER BY id ASC LIMIT ?",
+                    (session_id, int(after_id), limit + 1)).fetchall()
+                more = len(rows) > limit
+                rows = rows[:limit]
         except sqlite3.Error:
             return out
-        more = len(rows) > limit
-        rows = rows[:limit]
         messages = []
         for row in rows:
             tool_calls = _parse_tool_calls(row["tool_calls"])
