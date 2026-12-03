@@ -34,6 +34,87 @@ export interface KanbanTask {
   /** Unblock-loop counter — how many times this task re-blocked for the same
    *  reason after a human unblock. 0/absent on legacy payloads. */
   block_recurrences?: number
+  /** Compact live telemetry for a RUNNING card (tokens, tool/api calls).
+   *  Attached by /board only while a worker session is live. */
+  usage?: KanbanUsageCompact | null
+}
+
+/** The card-badge slice of a worker session's counters. */
+export interface KanbanUsageCompact {
+  session_id: string
+  model?: null | string
+  running?: boolean | null
+  total_tokens: number
+  input_tokens: number
+  output_tokens: number
+  cache_read_tokens: number
+  tool_call_count: number
+  api_call_count: number
+  estimated_cost_usd?: null | number
+}
+
+/** One worker session's full counters (GET /tasks/:id/usage). */
+export interface KanbanSessionUsage extends KanbanUsageCompact {
+  found: boolean
+  profile?: null | string
+  source?: null | string
+  started_at?: null | number
+  ended_at?: null | number
+  last_activity_at?: null | number
+  message_count: number
+  cache_write_tokens: number
+  reasoning_tokens: number
+  actual_cost_usd?: null | number
+  cost_status?: null | string
+  /** Per-tool call histogram, highest first. */
+  tools: Array<{ name: string; count: number }>
+}
+
+/** One attempt's session, joined through the gateway's admission event. */
+export interface KanbanRunUsage {
+  run_id: number | string
+  profile?: null | string
+  status: string
+  outcome?: null | string
+  started_at?: null | number
+  ended_at?: null | number
+  session_id?: null | string
+  usage?: KanbanSessionUsage | null
+}
+
+export interface KanbanUsage {
+  task_id: string
+  running: boolean
+  session?: KanbanSessionUsage | null
+  runs: KanbanRunUsage[]
+  totals: {
+    input_tokens: number
+    output_tokens: number
+    cache_read_tokens: number
+    tool_call_count: number
+    api_call_count: number
+    message_count: number
+    estimated_cost_usd?: null | number
+    sessions: number
+  }
+}
+
+/** One live message from a worker session (GET /tasks/:id/activity). */
+export interface KanbanActivityMessage {
+  id: number
+  role: string
+  tool_name?: null | string
+  preview: string
+  tool_calls: string[]
+  token_count?: null | number
+  timestamp: number
+}
+
+export interface KanbanActivity {
+  session_id?: null | string
+  cursor: number
+  messages: KanbanActivityMessage[]
+  more: boolean
 }
 
 export interface KanbanColumn {
@@ -145,6 +226,8 @@ export interface KanbanTaskDetail {
   links: { parents: string[]; children: string[] }
   link_tasks?: KanbanLinkTask[] | null
   runs: KanbanRun[]
+  /** Per-run token/usage telemetry (absent on older backends). */
+  usage?: KanbanUsage | null
 }
 
 /** GET /boards — every board on disk + which one is the server's current. */
@@ -213,6 +296,12 @@ export interface WorkerLog {
   size_bytes: number
   content: string
   truncated: boolean
+  /** Byte range served; `next_offset` is the cursor for an incremental read. */
+  from_offset?: number
+  next_offset?: number
+  /** True when the reader must REPLACE its buffer (rotation/shrink/tail move). */
+  reset?: boolean
+  mtime?: null | number
 }
 
 /** GET /orchestration — dispatcher knobs from config.yaml + resolved values. */
