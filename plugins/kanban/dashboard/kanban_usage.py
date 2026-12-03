@@ -216,12 +216,12 @@ def compact_usage(usage: Optional[dict]) -> Optional[dict]:
     }
 
 
-def run_usage(conn: sqlite3.Connection, task_id: str, run) -> Optional[dict]:
+def run_usage(conn: sqlite3.Connection, task_id: str, run, *, tools: bool = True) -> Optional[dict]:
     """Session usage for one ``task_runs`` row, joined through its admission."""
     ref = session_ref(conn, task_id, run.id)
     if ref is None:
         return None
-    return session_usage(ref["session_id"], db_path=ref.get("db"), profile=run.profile)
+    return session_usage(ref["session_id"], db_path=ref.get("db"), profile=run.profile, tools=tools)
 
 
 def task_usage(conn: sqlite3.Connection, task) -> dict:
@@ -235,7 +235,9 @@ def task_usage(conn: sqlite3.Connection, task) -> dict:
     }
     live: Optional[dict] = None
     for run in runs:
-        usage = run_usage(conn, task.id, run)
+        # The per-tool histogram is only worth scanning for the newest attempt;
+        # older runs contribute counters, not tool names.
+        usage = run_usage(conn, task.id, run, tools=run.id == task.current_run_id)
         runs_out.append({
             "run_id": run.id,
             "profile": run.profile,
@@ -378,14 +380,23 @@ def session_activity(
         columns = _columns(conn, "messages")
         active = " AND active=1" if "active" in columns else ""
         try:
-            rows = conn.execute(
-                "SELECT id, role, tool_name, content, tool_calls, token_count, timestamp FROM messages "
-                f"WHERE session_id=? AND id > ?{active} ORDER BY id ASC LIMIT ?",
-                (session_id, int(after_id or 0), limit + 1)).fetchall()
+            if int(after_id or 0) <= 0:
+                # A fresh feed wants the newest page (a long run's beginning is
+                # archaeology, not live context); the client then polls forward.
+                rows = conn.execute(
+                    "SELECT id, role, tool_name, content, tool_calls, token_count, timestamp FROM messages "
+                    f"WHERE session_id=?{active} ORDER BY id DESC LIMIT ?",
+                    (session_id, limit)).fetchall()[::-1]
+                more = len(rows) >= limit
+            else:
+                rows = conn.execute(
+                    "SELECT id, role, tool_name, content, tool_calls, token_count, timestamp FROM messages "
+                    f"WHERE session_id=? AND id > ?{active} ORDER BY id ASC LIMIT ?",
+                    (session_id, int(after_id), limit + 1)).fetchall()
+                more = len(rows) > limit
+                rows = rows[:limit]
         except sqlite3.Error:
             return out
-        more = len(rows) > limit
-        rows = rows[:limit]
         messages = []
         for row in rows:
             tool_calls = _parse_tool_calls(row["tool_calls"])
