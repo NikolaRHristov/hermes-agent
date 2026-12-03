@@ -1,8 +1,8 @@
 /**
- * The Kanban board page — mounted at `/kanban` (a ROUTES_AREA contribution) in
+ * The Kanban board page - mounted at `/kanban` (a ROUTES_AREA contribution) in
  * the workspace pane or a split route tile. The desktop port of the dashboard
  * board: one compact header row (count, board switcher, filter kebab, search,
- * settings, new task — on the full page the switcher is projected into the
+ * settings, new task - on the full page the switcher is projected into the
  * page header instead, see WorkspacePageHeaderControl), columns in
  * BOARD_COLUMNS order, drag-to-move (optimistic, workflow-checked),
  * primary-modifier-click multi-select with a floating bulk bar, right-click
@@ -79,6 +79,7 @@ import {
   fetchProfiles,
   patchTask,
   profilesKey,
+  setPause,
   taskKey,
   useKanbanScope
 } from './api'
@@ -157,7 +158,7 @@ function CardFooter({ arc, task }: { arc: ArcState | null; task: KanbanTask }) {
   const fallback = useDefaultAssignee()
   const orchestrator = useOrchestration()?.resolved_orchestrator_profile ?? ''
   // Ready + no assignee: with a configured default assignee the dispatcher
-  // auto-assigns on its next tick (#27145) — say THAT, not "won't run". Only
+  // auto-assigns on its next tick (#27145) - say THAT, not "won't run". Only
   // a board with no fallback has the genuine silent failure.
   const unassignedReady = task.status === 'ready' && !task.assignee
 
@@ -207,7 +208,7 @@ function CardFooter({ arc, task }: { arc: ArcState | null; task: KanbanTask }) {
         </Tip>
       )}
       {task.status === 'blocked' && task.block_kind && (
-        // #124391: say WHY the card is blocked — the kind arrives on every
+        // #124391: say WHY the card is blocked - the kind arrives on every
         // card payload; without it every blocked card reads identically.
         <Tip label={k.blockKindTip(task.block_kind)}>
           <span className="inline-flex shrink-0 cursor-help items-center gap-1 text-destructive">
@@ -301,7 +302,7 @@ function Card({
         >
           {/* Machine-activity arc: animates ONLY while an agent is actually on
               the card (claimed + working; amber when the heartbeat is gone).
-              Queued attachment is the footer's named-agent chip — a moving
+              Queued attachment is the footer's named-agent chip - a moving
               border on an idle card would lie. Hidden during drag/selection
               so those states stay legible. */}
           {(arc === 'running' || arc === 'stale') && !dragging && !selected && (
@@ -514,7 +515,7 @@ function Column({
                 tenants={tenants}
               />
             ))}
-        {/* Jira-style lane add — dashed, faded in on lane hover. Opacity (not
+        {/* Jira-style lane add - dashed, faded in on lane hover. Opacity (not
             display) so it always holds its slot and never thrashes layout.
             Locked lanes get none: you can't create into a system state. */}
         {!locked && (
@@ -567,13 +568,13 @@ function NewTaskDialog({
   const { data: roster } = useQuery({ queryKey: profilesKey(scope), queryFn: fetchProfiles, staleTime: 60_000 })
   // Title-only creates must RUN: "auto" resolves to the orchestration default
   // (ultimately the active profile), applied at create time. Never silently
-  // unassigned — parking a card is the explicit choice, not the default.
+  // unassigned - parking a card is the explicit choice, not the default.
   const resolvedDefault = useOrchestration()?.resolved_default_assignee || 'default'
 
   // Board-level workspace default: a task inherits the current board's
   // configured project dir (scratch when unset, worktree in a git repo, else
   // dir) unless the operator overrides it below. Set the board default in the
-  // board switcher's "Board settings…".
+  // board switcher's "Board settings...".
   const selectedSlug = useValue($boardSlug)
   const { data: boards } = useQuery({ queryKey: boardsKey(scope), queryFn: fetchBoards, staleTime: 30_000 })
   const currentBoard = boards?.boards.find(b => b.slug === (selectedSlug || boards.current))
@@ -598,7 +599,7 @@ function NewTaskDialog({
   const [estimate, setEstimate] = useState<null | TaskEstimate>(null)
 
   // Rough effort estimate from the typed title/body (before the task exists),
-  // via the auto-routed auxiliary model. Makes a model call — explicit action.
+  // via the auto-routed auxiliary model. Makes a model call - explicit action.
   const estMut = useMutation({
     mutationFn: () => estimateNew(title.trim(), bodyText.trim()),
     onError: err => host.notify({ kind: 'error', message: errText(err) }),
@@ -611,7 +612,7 @@ function NewTaskDialog({
     }
   })
 
-  // Reset per open — the dialog is externally controlled (open = target set),
+  // Reset per open - the dialog is externally controlled (open = target set),
   // so onOpenChange(true) never fires; key the reset off `target` (and the
   // resolved board default, which may arrive after the first open).
   useEffect(() => {
@@ -669,7 +670,7 @@ function NewTaskDialog({
         await patchTask(task.id, { status: target })
       }
 
-      // Dispatcher-presence warning ("this ready task will sit idle") — not an
+      // Dispatcher-presence warning ("this ready task will sit idle") - not an
       // error, but the user should know.
       if (warning) {
         host.notify({ kind: 'warning', message: warning })
@@ -687,7 +688,7 @@ function NewTaskDialog({
     <Dialog onOpenChange={open => !open && onClose()} open={Boolean(target)}>
       {/* `overflow-visible`: DialogContent publishes ITSELF as the portal
           container for popovers opened inside it (dialog-portal-context), and
-          its default `overflow-y-auto` then crops them at the dialog's edge —
+          its default `overflow-y-auto` then crops them at the dialog's edge -
           the model menu below is born inside that scroll box. This dialog
           already owns a scroller on its body div, so the shell's clip is
           redundant here and dropping it is safe. The general fix to
@@ -968,7 +969,7 @@ function FilterMenu({
  * leaner than the dashboard's always-on toolbar: move / assign / archive /
  * delete cover the real fleet chores (requeue a batch, archive a sweep of
  * done, reassign after a profile change) via POST /tasks/bulk, which applies
- * per-id and reports partial failures — failed cards stay selected.
+ * per-id and reports partial failures - failed cards stay selected.
  */
 function SelectionBar({
   columns,
@@ -1005,7 +1006,7 @@ function SelectionBar({
     onSuccess: data => finish(data.results.filter(r => !r.ok))
   })
 
-  // No bulk-delete on the backend — fan out per id, same partial-failure story.
+  // No bulk-delete on the backend - fan out per id, same partial-failure story.
   const bulkDelete = useMutation({
     mutationFn: async () => {
       const ids = [...selected]
@@ -1021,7 +1022,7 @@ function SelectionBar({
   })
 
   const busy = bulk.isPending || bulkDelete.isPending
-  // One menu at a time — controlled, so a click on the second trigger can
+  // One menu at a time - controlled, so a click on the second trigger can
   // never race Radix's dismiss layer into two open menus.
   const [menu, setMenu] = useState<'assign' | 'move' | null>(null)
 
@@ -1124,8 +1125,8 @@ export function KanbanBoardPage() {
 
   // A new-task request raised from outside the page (⌘⌥N, the palette row).
   // The command navigates here and parks the lane; the page picks it up on
-  // arrival — whether it was already mounted or is mounting for the first
-  // time — then clears it so a later remount can't reopen the dialog.
+  // arrival - whether it was already mounted or is mounting for the first
+  // time - then clears it so a later remount can't reopen the dialog.
   const requestedLane = useValue($newTaskLane)
 
   useEffect(() => {
@@ -1231,6 +1232,12 @@ export function KanbanBoardPage() {
     }
   })
 
+  const pauseMut = useMutation({
+    mutationFn: (paused: boolean) => setPause(paused),
+    onError: err => host.notify({ kind: 'error', message: errText(err) }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: boardKeyPrefix(scope) })
+  })
+
   const deleteMut = useMutation({
     mutationFn: (id: string) => deleteTask(id),
     onMutate: async id => {
@@ -1277,14 +1284,14 @@ export function KanbanBoardPage() {
 
   // Lane collapse: auto (empty → rail) unless the user overrode it. The map
   // stores only deviations from auto, so it stays tiny and self-heals. On a
-  // board with no work at all, auto is disabled — a wall of rails teaches
+  // board with no work at all, auto is disabled - a wall of rails teaches
   // nothing, so a fresh board shows its full structure instead.
   const laneOverrides = useValue($collapsedLanes)
   const boardHasWork = (board?.columns.reduce((sum, col) => sum + col.tasks.length, 0) ?? 0) > 0
 
   // An override only lives for the lane's current empty/non-empty phase: when
   // emptiness flips (last card dragged out, first card dropped in) the stale
-  // override is dropped and auto takes over — so a drained lane collapses even
+  // override is dropped and auto takes over - so a drained lane collapses even
   // if it was manually expanded ages ago, while expanding an empty lane still
   // sticks for as long as it stays empty.
   //
@@ -1366,6 +1373,21 @@ export function KanbanBoardPage() {
         )}
         <SearchField aria-label={k.filterCards} onChange={setSearch} placeholder={k.filterCards} value={search} />
         <div className="ml-auto flex items-center gap-1">
+          {board && (
+            <Tip label={board.paused ? k.resumeDispatchTip : k.pauseDispatchTip}>
+              <Button
+                aria-label={board.paused ? k.resumeDispatch : k.pauseDispatch}
+                className={cn(board.paused && 'text-amber-500')}
+                disabled={pauseMut.isPending}
+                onClick={() => pauseMut.mutate(!board.paused)}
+                size="sm"
+                variant={board.paused ? 'secondary' : 'outline'}
+              >
+                <Codicon name={board.paused ? 'debug-continue' : 'debug-pause'} size="0.8rem" />
+                {board.paused ? k.resumeDispatch : k.pauseDispatch}
+              </Button>
+            </Tip>
+          )}
           <Tip label={k.orchestrationSettings}>
             <Button
               aria-label={k.orchestrationSettings}
@@ -1385,6 +1407,13 @@ export function KanbanBoardPage() {
       </header>
 
       {settingsOpen && <OrchestrationPanel />}
+
+      {board?.paused && (
+        <div className="mx-4 mb-1 flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/[0.06] px-2.5 py-1.5 text-[0.6875rem] text-amber-500">
+          <Codicon name="debug-pause" size="0.75rem" />
+          <span>{k.pausedBanner}</span>
+        </div>
+      )}
 
       {board && <Intro />}
 

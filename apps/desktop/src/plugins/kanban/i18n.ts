@@ -1,7 +1,7 @@
 /**
- * Plugin-scoped i18n for kanban — bundles shipped under the plugin id via
+ * Plugin-scoped i18n for kanban - bundles shipped under the plugin id via
  * ctx.i18n.register (#67303), never touching core en.ts. usePluginI18n('kanban')
- * returns a stringly-typed t(key, …); `useKanban()` binds it to the message
+ * returns a stringly-typed t(key, ...); `useKanban()` binds it to the message
  * SHAPE so components keep typed `k.newTask` / `k.moveTo(label)` access.
  */
 
@@ -11,7 +11,7 @@ import { useMemo } from 'react'
 type KanbanMessages = {
   nav: string
   openBoard: string
-  /** Command label — shows in the ⌘K palette AND as the keybind panel row,
+  /** Command label - shows in the ⌘K palette AND as the keybind panel row,
    *  so it carries the "Kanban: " prefix the palette convention wants. */
   newTaskCommand: string
   countTip: (running: number, ready: number) => string
@@ -97,7 +97,7 @@ type KanbanMessages = {
   complexity: Record<'L' | 'M' | 'S', string>
   introBody: string
   introGotIt: string
-  // drawer — activity prose
+  // drawer - activity prose
   evtCreated: (where: string, assignee: string) => string
   evtMovedTo: (col: string) => string
   evtParentReopened: (parent: string) => string
@@ -117,13 +117,13 @@ type KanbanMessages = {
   evtArchived: string
   evtReprioritized: (priority: string) => string
   someone: string
-  // drawer — meta + sections
+  // drawer - meta + sections
   metaPriority: string
   metaTenant: string
   metaCreatedBy: string
   metaCreated: string
   metaWorkerPid: string
-  /** #124391 — blocked-card detail: why it blocked and what it cost. */
+  /** #124391 - blocked-card detail: why it blocked and what it cost. */
   blockKindTip: (kind: string) => string
   blockReason: string
   blockRecurrences: string
@@ -158,6 +158,12 @@ type KanbanMessages = {
   runs: (n: number) => string
   workerLog: string
   workerLogTail: string
+  /** Kanban-scoped dispatch pause (the board header's control). */
+  pauseDispatch: string
+  resumeDispatch: string
+  pauseDispatchTip: string
+  resumeDispatchTip: string
+  pausedBanner: string
   attachments: (n: number) => string
   noAttachments: string
   uploadAttachment: string
@@ -171,7 +177,7 @@ type KanbanMessages = {
   // board switcher
   board: string
   newBoard: string
-  /** Tooltip on the page-header trigger — names the ACTION, since the visible
+  /** Tooltip on the page-header trigger - names the ACTION, since the visible
    *  text is the board's own name and reads as a static label otherwise. */
   switchBoard: string
   pinBoard: string
@@ -180,7 +186,7 @@ type KanbanMessages = {
   pinnedBoards: string
   pinnedBoardsHint: string
   newBoardDots: string
-  // Menu labels are bare verbs — the board they act on is the one named in the
+  // Menu labels are bare verbs - the board they act on is the one named in the
   // switcher's trigger. The nouns come back for the native file-dialog and
   // in-app dialog titles, which stand alone.
   exportDots: string
@@ -220,7 +226,7 @@ type KanbanMessages = {
     blockedTitle: string
     blockLoopTitle: string
     gaveUpTitle: string
-    /** Body for gave_up — the raw worker error rides in the toast `detail`. */
+    /** Body for gave_up - the raw worker error rides in the toast `detail`. */
     gaveUpBody: string
     crashedTitle: string
     timedOutTitle: string
@@ -233,13 +239,13 @@ export const en: KanbanMessages = {
   nav: 'Kanban',
   openBoard: 'Kanban: Open board',
   newTaskCommand: 'Kanban: New task',
-  countTip: (running, ready) => `Kanban — ${running} running, ${ready} ready`,
+  countTip: (running, ready) => `Kanban - ${running} running, ${ready} ready`,
   col: {
-    triage: { label: 'Triage', help: 'Raw ideas — a specifier fleshes out the spec.' },
+    triage: { label: 'Triage', help: 'Raw ideas - a specifier fleshes out the spec.' },
     todo: { label: 'Todo', help: 'Waiting on dependencies, or unassigned.' },
     scheduled: { label: 'Scheduled', help: 'Waiting for a scheduled time to arrive.' },
-    ready: { label: 'Ready', help: 'Dependencies satisfied — assign a profile and the dispatcher runs it.' },
-    running: { label: 'Running', help: 'Claimed by a worker — an agent is on it. Set by the dispatcher.' },
+    ready: { label: 'Ready', help: 'Dependencies satisfied - assign a profile and the dispatcher runs it.' },
+    running: { label: 'Running', help: 'Claimed by a worker - an agent is on it. Set by the dispatcher.' },
     blocked: { label: 'Blocked', help: 'The worker asked for human input.' },
     review: { label: 'Review', help: 'A review agent is checking the work. Set by the dispatcher.' },
     done: { label: 'Done', help: 'Completed; dependent children become ready.' },
@@ -248,14 +254,14 @@ export const en: KanbanMessages = {
   locked: {
     review: 'Review is entered by the dispatcher when a review agent takes the card.',
     running: 'Running is set by the dispatcher when a worker claims the card.',
-    scheduled: 'Scheduled needs a wake-up time — agents set it; it can’t be dragged into.'
+    scheduled: 'Scheduled needs a wake-up time - agents set it; it can’t be dragged into.'
   },
   arcRunning: 'An agent is working on this now.',
-  arcStale: 'Claimed, but no worker heartbeat for 2+ minutes — the dispatcher will reclaim it.',
+  arcStale: 'Claimed, but no worker heartbeat for 2+ minutes - the dispatcher will reclaim it.',
   title: 'Kanban',
   orchestrationSettings: 'Orchestration settings',
   newTask: 'New task',
-  filterCards: 'Filter cards…',
+  filterCards: 'Filter cards...',
   noMatch: 'No tasks match the filters',
   noTasks: 'No tasks on this board',
   open: 'Open',
@@ -264,7 +270,7 @@ export const en: KanbanMessages = {
   moveTo: label => `Move to ${label}`,
   delete: 'Delete',
   reviewChecking: 'A review agent is checking the completed work.',
-  attachedTip: name => `${name} is attached — the dispatcher hands this over on its next tick (≤1m).`,
+  attachedTip: name => `${name} is attached - the dispatcher hands this over on its next tick (≤1m).`,
   orchestratorTip: name => `${name} (the orchestrator) picks this up on the next tick and writes the spec.`,
   autoAssignTip: name => `Auto-assigns to “${name}” (kanban.default_assignee) on the next dispatch tick.`,
   wontRun: "won't run",
@@ -288,8 +294,8 @@ export const en: KanbanMessages = {
   archive: 'Archive',
   clearSelection: 'Clear selection (Esc)',
   refused: 'refused',
-  bulkFailed: (failed, total, err) => `${failed} of ${total} failed — ${err}. Failed cards stay selected.`,
-  titlePlaceholderTriage: 'Rough idea — a specifier will flesh it out',
+  bulkFailed: (failed, total, err) => `${failed} of ${total} failed - ${err}. Failed cards stay selected.`,
+  titlePlaceholderTriage: 'Rough idea - a specifier will flesh it out',
   titlePlaceholder: 'Title',
   descPlaceholder: 'Description (optional)',
   priority: 'Priority',
@@ -305,29 +311,29 @@ export const en: KanbanMessages = {
   workspaceInheritGeneric: 'Leave empty to inherit the board’s project directory.',
   assignee: 'Assignee',
   defaultOption: name => `${name} (default)`,
-  parkedOption: "unassigned (parked — won't run)",
+  parkedOption: "unassigned (parked - won't run)",
   skills: 'Skills (comma-separated)',
   skillsPlaceholder: 'translation, github',
   parent: "Parent (blocks until it's done)",
-  noParent: '— no parent —',
+  noParent: '- no parent -',
   goalMode: "Goal mode (worker loops until a judge agrees it's done)",
-  creating: 'Creating…',
+  creating: 'Creating...',
   createTask: 'Create task',
   cancel: 'Cancel',
   save: 'Save',
   estimate: 'Estimate',
   estimateEffort: 'Estimate effort',
-  estimating: 'Estimating…',
+  estimating: 'Estimating...',
   reEstimate: 'Re-estimate',
   makesModelCall: 'makes a model call',
-  estimateTip: 'Rough token + complexity estimate from the auxiliary model — makes a model call.',
+  estimateTip: 'Rough token + complexity estimate from the auxiliary model - makes a model call.',
   estimateTipLong: 'Runs a quick auxiliary-model call to estimate tokens + complexity. A rough guide, not a bill.',
   roughEstimate: 'Rough estimate',
   tokUnit: 'tok',
   couldNotEstimate: 'Could not estimate',
   complexity: { S: 'Small', M: 'Medium', L: 'Large' },
   introBody:
-    'You don’t run the cards — agents do. Put a card in Ready with an assignee and an agent picks it up within a minute. No assignee, no run. Triage: an agent rewrites the idea into a proper task first. Todo: waiting on other cards. Scheduled: waiting on a timer. Running and Review: the agents’ lanes, hands off. Blocked: it’s waiting on you. Results come back on the card.',
+    'You don’t run the cards - agents do. Put a card in Ready with an assignee and an agent picks it up within a minute. No assignee, no run. Triage: an agent rewrites the idea into a proper task first. Todo: waiting on other cards. Scheduled: waiting on a timer. Running and Review: the agents’ lanes, hands off. Blocked: it’s waiting on you. Results come back on the card.',
   introGotIt: 'Got it',
   evtCreated: (where, assignee) =>
     `created${where ? ` in ${where}` : ''}${assignee ? ` · assigned to ${assignee}` : ''}`,
@@ -340,11 +346,11 @@ export const en: KanbanMessages = {
   evtClaimedWorker: 'claimed by a worker',
   evtWorkerStarted: 'worker started',
   evtCompleted: 'completed',
-  evtBlocked: 'blocked — needs human input',
+  evtBlocked: 'blocked - needs human input',
   evtUnblocked: col => `unblocked${col ? ` → ${col}` : ' → Ready'}`,
-  evtReclaimed: 'reclaimed — returned to the queue',
+  evtReclaimed: 'reclaimed - returned to the queue',
   evtSpecified: 'spec written by the triage agent',
-  evtPromoted: 'dependencies done — promoted to Ready',
+  evtPromoted: 'dependencies done - promoted to Ready',
   evtScheduled: 'scheduled for later',
   evtArchived: 'archived',
   evtReprioritized: priority => `priority set to ${priority}`,
@@ -368,7 +374,7 @@ export const en: KanbanMessages = {
   consecutiveFailures: 'Consecutive failures',
   lastFailureError: 'Last failure',
   unblockedMessage: id => `Unblocked ${id}. Task is ready for the next tick.`,
-  readyUnassignedTitle: 'Ready, but unassigned — this card will never run.',
+  readyUnassignedTitle: 'Ready, but unassigned - this card will never run.',
   readyUnassignedBody:
     'The dispatcher only claims Ready cards that have an assignee. Pick a profile in the Assignee field above (or set a default assignee in the orchestration settings) and it runs within a minute.',
   diagnosticsN: n => `Diagnostics · ${n}`,
@@ -384,20 +390,25 @@ export const en: KanbanMessages = {
   blocks: 'Blocks',
   comments: n => `Comments · ${n}`,
   commentsHelpRunning:
-    'This task is running. Your note is folded into the worker’s current turn within a few seconds — no block/unblock dance. “Requeue with note” instead restarts the task from scratch with your note in context.',
+    'This task is running. Your note is folded into the worker’s current turn within a few seconds - no block/unblock dance. “Requeue with note” instead restarts the task from scratch with your note in context.',
   commentsHelp:
     'Comments are added to the task thread. When a worker picks the task up it reads them as part of its context.',
   send: 'Send',
   comment: 'Comment',
-  messageWorker: 'Message the running worker…',
-  addComment: 'Add a comment…',
+  messageWorker: 'Message the running worker...',
+  addComment: 'Add a comment...',
   deliveredLive: 'Delivered to the running worker within a few seconds.',
   requeueWithNote: 'Requeue with note',
-  notePosted: 'Note posted — worker requeued',
+  notePosted: 'Note posted - worker requeued',
   activity: n => `Activity · ${n}`,
   runs: n => `Runs · ${n}`,
   workerLog: 'Worker log',
   workerLogTail: 'Worker log · tail',
+  pauseDispatch: 'Pause dispatch',
+  resumeDispatch: 'Resume dispatch',
+  pauseDispatchTip: 'Stop new kanban work. Running workers finish; the ready queue waits until you resume.',
+  resumeDispatchTip: 'Resume on the next dispatcher tick - ready cards start again.',
+  pausedBanner: 'Dispatch paused - new cards wait; running workers finish.',
   attachments: n => `Attachments · ${n}`,
   noAttachments: 'No attachments yet.',
   uploadAttachment: 'Upload attachment',
@@ -415,21 +426,21 @@ export const en: KanbanMessages = {
   unpinBoard: 'Unpin board',
   pinnedBoards: 'Pinned boards',
   pinnedBoardsHint: 'Drag to reorder, or press Alt + Left/Right',
-  newBoardDots: 'New board…',
-  exportDots: 'Export…',
-  importDots: 'Import…',
-  renameDots: 'Rename…',
-  settingsDots: 'Settings…',
-  exportBoardTitle: 'Export board…',
-  importBoardTitle: 'Import board…',
+  newBoardDots: 'New board...',
+  exportDots: 'Export...',
+  importDots: 'Import...',
+  renameDots: 'Rename...',
+  settingsDots: 'Settings...',
+  exportBoardTitle: 'Export board...',
+  importBoardTitle: 'Import board...',
   boardExported: path => `Board exported to ${path}`,
   boardImported: name => `Imported ${name}`,
-  boardImportedAs: slug => `That name was taken — imported as ${slug}`,
+  boardImportedAs: slug => `That name was taken - imported as ${slug}`,
   renameBoardTitle: 'Rename board',
   deleteBoardTitle: name => `Delete "${name}"?`,
-  deleteBoardConfirm: 'The board is archived, not erased — its tasks and attachments stay on disk and can be restored.',
+  deleteBoardConfirm: 'The board is archived, not erased - its tasks and attachments stay on disk and can be restored.',
   boardArchived: path => `Board archived to ${path}`,
-  boardSettingsFor: name => `Board settings — ${name}`,
+  boardSettingsFor: name => `Board settings - ${name}`,
   name: 'Name',
   boardNamePlaceholder: 'Board name',
   slug: slug => `slug: ${slug}`,
@@ -450,12 +461,12 @@ export const en: KanbanMessages = {
   auto: 'Auto',
   notify: {
     completedTitle: 'Task completed',
-    blockedTitle: 'Task blocked — needs your input',
-    blockLoopTitle: 'Task routed to triage — needs a decision',
+    blockedTitle: 'Task blocked - needs your input',
+    blockLoopTitle: 'Task routed to triage - needs a decision',
     gaveUpTitle: 'Task stopped',
     gaveUpBody: 'Hermes couldn’t finish this task. Open Kanban to see why and reassign it.',
-    crashedTitle: 'Task hit a problem — Hermes will retry it automatically',
-    timedOutTitle: 'Task took too long — Hermes will retry it automatically',
+    crashedTitle: 'Task hit a problem - Hermes will retry it automatically',
+    timedOutTitle: 'Task took too long - Hermes will retry it automatically',
     openKanban: 'Open Kanban',
     artifacts: (n: number) => `${n} artifacts`
   }
@@ -465,13 +476,13 @@ const ja: KanbanMessages = {
   nav: 'カンバン',
   openBoard: 'カンバン: ボードを開く',
   newTaskCommand: 'カンバン: 新しいタスク',
-  countTip: (running, ready) => `カンバン — 実行中 ${running}、待機 ${ready}`,
+  countTip: (running, ready) => `カンバン - 実行中 ${running}、待機 ${ready}`,
   col: {
-    triage: { label: 'トリアージ', help: '生のアイデア — スペシファイアが仕様に整えます。' },
+    triage: { label: 'トリアージ', help: '生のアイデア - スペシファイアが仕様に整えます。' },
     todo: { label: 'Todo', help: '依存関係の待ち、または未割り当て。' },
     scheduled: { label: 'スケジュール', help: '予定時刻を待っています。' },
-    ready: { label: 'Ready', help: '依存関係が解決済み — プロフィールを割り当てるとディスパッチャが実行します。' },
-    running: { label: '実行中', help: 'ワーカーが取得済み — エージェントが作業中。ディスパッチャが設定します。' },
+    ready: { label: 'Ready', help: '依存関係が解決済み - プロフィールを割り当てるとディスパッチャが実行します。' },
+    running: { label: '実行中', help: 'ワーカーが取得済み - エージェントが作業中。ディスパッチャが設定します。' },
     blocked: { label: 'ブロック', help: 'ワーカーが人間の入力を求めています。' },
     review: { label: 'レビュー', help: 'レビューエージェントが作業を確認中。ディスパッチャが設定します。' },
     done: { label: '完了', help: '完了。依存する子タスクが Ready になります。' },
@@ -480,14 +491,14 @@ const ja: KanbanMessages = {
   locked: {
     review: 'レビューは、レビューエージェントがカードを取得するとディスパッチャによって設定されます。',
     running: '実行中は、ワーカーがカードを取得するとディスパッチャによって設定されます。',
-    scheduled: 'スケジュールには起動時刻が必要です — エージェントが設定します。ドラッグでは移動できません。'
+    scheduled: 'スケジュールには起動時刻が必要です - エージェントが設定します。ドラッグでは移動できません。'
   },
   arcRunning: 'エージェントが現在作業中です。',
-  arcStale: '取得済みですが、2分以上ワーカーのハートビートがありません — ディスパッチャが再取得します。',
+  arcStale: '取得済みですが、2分以上ワーカーのハートビートがありません - ディスパッチャが再取得します。',
   title: 'カンバン',
   orchestrationSettings: 'オーケストレーション設定',
   newTask: '新しいタスク',
-  filterCards: 'カードを絞り込み…',
+  filterCards: 'カードを絞り込み...',
   noMatch: 'フィルタに一致するタスクはありません',
   noTasks: 'このボードにタスクはありません',
   open: '開く',
@@ -496,7 +507,7 @@ const ja: KanbanMessages = {
   moveTo: label => `${label} へ移動`,
   delete: '削除',
   reviewChecking: 'レビューエージェントが完了した作業を確認中です。',
-  attachedTip: name => `${name} が担当 — ディスパッチャが次のティック（≤1分）で引き渡します。`,
+  attachedTip: name => `${name} が担当 - ディスパッチャが次のティック（≤1分）で引き渡します。`,
   orchestratorTip: name => `${name}（オーケストレーター）が次のティックでこれを取得し、仕様を書きます。`,
   autoAssignTip: name => `次のディスパッチティックで「${name}」（kanban.default_assignee）に自動割り当てされます。`,
   wontRun: '実行されません',
@@ -520,8 +531,8 @@ const ja: KanbanMessages = {
   archive: 'アーカイブ',
   clearSelection: '選択をクリア（Esc）',
   refused: '拒否されました',
-  bulkFailed: (failed, total, err) => `${total} 件中 ${failed} 件が失敗 — ${err}。失敗したカードは選択されたままです。`,
-  titlePlaceholderTriage: '大まかなアイデア — スペシファイアが具体化します',
+  bulkFailed: (failed, total, err) => `${total} 件中 ${failed} 件が失敗 - ${err}。失敗したカードは選択されたままです。`,
+  titlePlaceholderTriage: '大まかなアイデア - スペシファイアが具体化します',
   titlePlaceholder: 'タイトル',
   descPlaceholder: '説明（任意）',
   priority: '優先度',
@@ -537,22 +548,22 @@ const ja: KanbanMessages = {
   workspaceInheritGeneric: '空欄にするとボードのプロジェクトディレクトリを継承します。',
   assignee: '担当',
   defaultOption: name => `${name}（既定）`,
-  parkedOption: '未割り当て（保留 — 実行されません）',
+  parkedOption: '未割り当て（保留 - 実行されません）',
   skills: 'スキル（カンマ区切り）',
   skillsPlaceholder: 'translation, github',
   parent: '親（完了するまでブロック）',
-  noParent: '— 親なし —',
+  noParent: '- 親なし -',
   goalMode: 'ゴールモード（ジャッジが完了と認めるまでワーカーがループ）',
-  creating: '作成中…',
+  creating: '作成中...',
   createTask: 'タスクを作成',
   cancel: 'キャンセル',
   save: '保存',
   estimate: '見積もり',
   estimateEffort: '工数を見積もり',
-  estimating: '見積もり中…',
+  estimating: '見積もり中...',
   reEstimate: '再見積もり',
   makesModelCall: 'モデル呼び出しあり',
-  estimateTip: '補助モデルによるトークン数と複雑度の概算 — モデル呼び出しを行います。',
+  estimateTip: '補助モデルによるトークン数と複雑度の概算 - モデル呼び出しを行います。',
   estimateTipLong: '補助モデルを呼び出してトークン数と複雑度を概算します。目安であり、請求ではありません。',
   roughEstimate: '概算',
   tokUnit: 'tok',
@@ -571,11 +582,11 @@ const ja: KanbanMessages = {
   evtClaimedWorker: 'ワーカーが取得',
   evtWorkerStarted: 'ワーカー開始',
   evtCompleted: '完了',
-  evtBlocked: 'ブロック — 人間の入力が必要',
+  evtBlocked: 'ブロック - 人間の入力が必要',
   evtUnblocked: col => `ブロック解除${col ? ` → ${col}` : ' → Ready'}`,
-  evtReclaimed: '再取得 — キューに戻しました',
+  evtReclaimed: '再取得 - キューに戻しました',
   evtSpecified: 'トリアージエージェントが仕様を作成',
-  evtPromoted: '依存関係が完了 — Ready に昇格',
+  evtPromoted: '依存関係が完了 - Ready に昇格',
   evtScheduled: '後で実行するようスケジュール',
   evtArchived: 'アーカイブ済み',
   evtReprioritized: priority => `優先度を ${priority} に設定`,
@@ -599,7 +610,7 @@ const ja: KanbanMessages = {
   consecutiveFailures: '連続失敗',
   lastFailureError: '直近の失敗',
   unblockedMessage: id => `${id} をブロック解除しました。次のティックで実行できます。`,
-  readyUnassignedTitle: 'Ready ですが未割り当て — このカードは実行されません。',
+  readyUnassignedTitle: 'Ready ですが未割り当て - このカードは実行されません。',
   readyUnassignedBody:
     'ディスパッチャは担当のある Ready カードのみ取得します。上の担当フィールドでプロフィールを選ぶ（またはオーケストレーション設定でデフォルトの担当を設定する）と、1分以内に実行されます。',
   diagnosticsN: n => `診断・${n}`,
@@ -615,20 +626,25 @@ const ja: KanbanMessages = {
   blocks: 'ブロック先',
   comments: n => `コメント・${n}`,
   commentsHelpRunning:
-    'このタスクは実行中です。あなたのメモは数秒以内にワーカーの現在のターンに取り込まれます — ブロック/解除の操作は不要です。「メモを付けて再キュー」を選ぶと、メモを文脈に含めてタスクを最初からやり直します。',
+    'このタスクは実行中です。あなたのメモは数秒以内にワーカーの現在のターンに取り込まれます - ブロック/解除の操作は不要です。「メモを付けて再キュー」を選ぶと、メモを文脈に含めてタスクを最初からやり直します。',
   commentsHelp:
     'コメントはタスクのスレッドに追加されます。ワーカーがタスクを取得すると、文脈の一部として読み込みます。',
   send: '送信',
   comment: 'コメント',
-  messageWorker: '実行中のワーカーにメッセージ…',
-  addComment: 'コメントを追加…',
+  messageWorker: '実行中のワーカーにメッセージ...',
+  addComment: 'コメントを追加...',
   deliveredLive: '数秒以内に実行中のワーカーへ届きます。',
   requeueWithNote: 'メモを付けて再キュー',
-  notePosted: 'メモを投稿しました — ワーカーを再キューしました',
+  notePosted: 'メモを投稿しました - ワーカーを再キューしました',
   activity: n => `アクティビティ・${n}`,
   runs: n => `実行・${n}`,
   workerLog: 'ワーカーログ',
   workerLogTail: 'ワーカーログ・末尾',
+  pauseDispatch: 'ディスパッチを一時停止',
+  resumeDispatch: 'ディスパッチを再開',
+  pauseDispatchTip: '新しいカンバン作業を停止します。実行中のワーカーは完了し、レディキューは再開まで待機します。',
+  resumeDispatchTip: '次のディスパッチャティックで再開します - レディカードが再び開始されます。',
+  pausedBanner: 'ディスパッチは一時停止中 - 新しいカードは待機し、実行中のワーカーは完了します。',
   attachments: n => `添付・${n}`,
   noAttachments: 'まだ添付はありません。',
   uploadAttachment: '添付をアップロード',
@@ -646,13 +662,13 @@ const ja: KanbanMessages = {
   unpinBoard: 'ボードの固定を解除',
   pinnedBoards: '固定したボード',
   pinnedBoardsHint: 'ドラッグ、または Alt + 左右キーで並べ替え',
-  newBoardDots: '新しいボード…',
-  exportDots: 'エクスポート…',
-  importDots: 'インポート…',
-  renameDots: '名前を変更…',
-  settingsDots: '設定…',
-  exportBoardTitle: 'ボードをエクスポート…',
-  importBoardTitle: 'ボードをインポート…',
+  newBoardDots: '新しいボード...',
+  exportDots: 'エクスポート...',
+  importDots: 'インポート...',
+  renameDots: '名前を変更...',
+  settingsDots: '設定...',
+  exportBoardTitle: 'ボードをエクスポート...',
+  importBoardTitle: 'ボードをインポート...',
   boardExported: path => `ボードを ${path} にエクスポートしました`,
   boardImported: name => `${name} をインポートしました`,
   boardImportedAs: slug => `その名前は使用中のため ${slug} としてインポートしました`,
@@ -660,7 +676,7 @@ const ja: KanbanMessages = {
   deleteBoardTitle: name => `「${name}」を削除しますか？`,
   deleteBoardConfirm: 'ボードは消去されずアーカイブされます。タスクと添付ファイルはディスクに残り、復元できます。',
   boardArchived: path => `ボードを ${path} にアーカイブしました`,
-  boardSettingsFor: name => `ボード設定 — ${name}`,
+  boardSettingsFor: name => `ボード設定 - ${name}`,
   name: '名前',
   boardNamePlaceholder: 'ボード名',
   slug: slug => `slug: ${slug}`,
@@ -681,12 +697,12 @@ const ja: KanbanMessages = {
   auto: '自動',
   notify: {
     completedTitle: 'タスク完了',
-    blockedTitle: 'タスクがブロック中 — 入力が必要です',
-    blockLoopTitle: 'タスクをトリアージへ移動 — 判断が必要です',
+    blockedTitle: 'タスクがブロック中 - 入力が必要です',
+    blockLoopTitle: 'タスクをトリアージへ移動 - 判断が必要です',
     gaveUpTitle: 'タスクが停止しました',
     gaveUpBody: 'Hermes はこのタスクを完了できませんでした。かんばんを開いて原因を確認し、再割り当てしてください。',
-    crashedTitle: 'タスクで問題が発生 — Hermes が自動で再試行します',
-    timedOutTitle: 'タスクに時間がかかりすぎました — Hermes が自動で再試行します',
+    crashedTitle: 'タスクで問題が発生 - Hermes が自動で再試行します',
+    timedOutTitle: 'タスクに時間がかかりすぎました - Hermes が自動で再試行します',
     openKanban: 'かんばんを開く',
     artifacts: (n: number) => `成果物 ${n} 件`
   }
@@ -696,13 +712,13 @@ const zh: KanbanMessages = {
   nav: '看板',
   openBoard: '看板：打开面板',
   newTaskCommand: '看板：新建任务',
-  countTip: (running, ready) => `看板 — 运行中 ${running}、就绪 ${ready}`,
+  countTip: (running, ready) => `看板 - 运行中 ${running}、就绪 ${ready}`,
   col: {
-    triage: { label: '分诊', help: '原始想法 — 由细化代理整理出规格。' },
+    triage: { label: '分诊', help: '原始想法 - 由细化代理整理出规格。' },
     todo: { label: '待办', help: '等待依赖，或未分配。' },
     scheduled: { label: '已排期', help: '等待预定时间到来。' },
-    ready: { label: '就绪', help: '依赖已满足 — 分配一个配置档，调度器即会运行它。' },
-    running: { label: '运行中', help: '已被工作单元领取 — 有代理在处理。由调度器设置。' },
+    ready: { label: '就绪', help: '依赖已满足 - 分配一个配置档，调度器即会运行它。' },
+    running: { label: '运行中', help: '已被工作单元领取 - 有代理在处理。由调度器设置。' },
     blocked: { label: '受阻', help: '工作单元需要人工输入。' },
     review: { label: '审查', help: '审查代理正在检查工作。由调度器设置。' },
     done: { label: '完成', help: '已完成；依赖它的子任务变为就绪。' },
@@ -711,14 +727,14 @@ const zh: KanbanMessages = {
   locked: {
     review: '审查状态由调度器在审查代理领取卡片时设置。',
     running: '运行中由调度器在工作单元领取卡片时设置。',
-    scheduled: '排期需要唤醒时间 — 由代理设置；无法拖入。'
+    scheduled: '排期需要唤醒时间 - 由代理设置；无法拖入。'
   },
   arcRunning: '有代理正在处理它。',
-  arcStale: '已领取，但超过 2 分钟没有工作单元心跳 — 调度器将重新领取。',
+  arcStale: '已领取，但超过 2 分钟没有工作单元心跳 - 调度器将重新领取。',
   title: '看板',
   orchestrationSettings: '编排设置',
   newTask: '新建任务',
-  filterCards: '筛选卡片…',
+  filterCards: '筛选卡片...',
   noMatch: '没有符合筛选条件的任务',
   noTasks: '此面板暂无任务',
   open: '打开',
@@ -727,7 +743,7 @@ const zh: KanbanMessages = {
   moveTo: label => `移动到 ${label}`,
   delete: '删除',
   reviewChecking: '审查代理正在检查已完成的工作。',
-  attachedTip: name => `${name} 已接手 — 调度器将在下一个周期（≤1 分钟）移交。`,
+  attachedTip: name => `${name} 已接手 - 调度器将在下一个周期（≤1 分钟）移交。`,
   orchestratorTip: name => `${name}（编排者）将在下一个周期领取并撰写规格。`,
   autoAssignTip: name => `将在下一个调度周期自动分配给“${name}”（kanban.default_assignee）。`,
   wontRun: '不会运行',
@@ -750,8 +766,8 @@ const zh: KanbanMessages = {
   archive: '归档',
   clearSelection: '清除选择（Esc）',
   refused: '被拒绝',
-  bulkFailed: (failed, total, err) => `${total} 个中有 ${failed} 个失败 — ${err}。失败的卡片仍保持选中。`,
-  titlePlaceholderTriage: '大致想法 — 细化代理会补全',
+  bulkFailed: (failed, total, err) => `${total} 个中有 ${failed} 个失败 - ${err}。失败的卡片仍保持选中。`,
+  titlePlaceholderTriage: '大致想法 - 细化代理会补全',
   titlePlaceholder: '标题',
   descPlaceholder: '描述（可选）',
   priority: '优先级',
@@ -767,22 +783,22 @@ const zh: KanbanMessages = {
   workspaceInheritGeneric: '留空则继承面板的项目目录。',
   assignee: '负责人',
   defaultOption: name => `${name}（默认）`,
-  parkedOption: '未分配（搁置 — 不会运行）',
+  parkedOption: '未分配（搁置 - 不会运行）',
   skills: '技能（逗号分隔）',
   skillsPlaceholder: 'translation, github',
   parent: '父任务（完成前会阻塞）',
-  noParent: '— 无父任务 —',
+  noParent: '- 无父任务 -',
   goalMode: '目标模式（工作单元循环直到评判代理认可完成）',
-  creating: '创建中…',
+  creating: '创建中...',
   createTask: '创建任务',
   cancel: '取消',
   save: '保存',
   estimate: '估算',
   estimateEffort: '估算工作量',
-  estimating: '估算中…',
+  estimating: '估算中...',
   reEstimate: '重新估算',
   makesModelCall: '会调用模型',
-  estimateTip: '由辅助模型对令牌数和复杂度的粗略估算 — 会调用模型。',
+  estimateTip: '由辅助模型对令牌数和复杂度的粗略估算 - 会调用模型。',
   estimateTipLong: '快速调用辅助模型来估算令牌数和复杂度。仅供参考，并非账单。',
   roughEstimate: '粗略估算',
   tokUnit: 'tok',
@@ -801,11 +817,11 @@ const zh: KanbanMessages = {
   evtClaimedWorker: '被工作单元领取',
   evtWorkerStarted: '工作单元已启动',
   evtCompleted: '已完成',
-  evtBlocked: '受阻 — 需要人工输入',
+  evtBlocked: '受阻 - 需要人工输入',
   evtUnblocked: col => `已解除阻塞${col ? ` → ${col}` : ' → 就绪'}`,
-  evtReclaimed: '已重新领取 — 已放回队列',
+  evtReclaimed: '已重新领取 - 已放回队列',
   evtSpecified: '分诊代理已撰写规格',
-  evtPromoted: '依赖已完成 — 提升为就绪',
+  evtPromoted: '依赖已完成 - 提升为就绪',
   evtScheduled: '已排期稍后运行',
   evtArchived: '已归档',
   evtReprioritized: priority => `优先级设为 ${priority}`,
@@ -829,7 +845,7 @@ const zh: KanbanMessages = {
   consecutiveFailures: '连续失败',
   lastFailureError: '最近失败',
   unblockedMessage: id => `已解除 ${id} 的阻塞。任务将在下一轮调度中就绪。`,
-  readyUnassignedTitle: '就绪但未分配 — 这张卡片永远不会运行。',
+  readyUnassignedTitle: '就绪但未分配 - 这张卡片永远不会运行。',
   readyUnassignedBody:
     '调度器只领取有负责人的就绪卡片。在上面的负责人字段选择一个配置档（或在编排设置中设置默认负责人），它会在一分钟内运行。',
   diagnosticsN: n => `诊断・${n}`,
@@ -845,19 +861,24 @@ const zh: KanbanMessages = {
   blocks: '阻塞',
   comments: n => `评论・${n}`,
   commentsHelpRunning:
-    '此任务正在运行。你的备注会在几秒内融入工作单元当前的回合 — 无需阻塞/解除操作。选择“附带备注重新入队”则会带着你的备注从头重跑任务。',
+    '此任务正在运行。你的备注会在几秒内融入工作单元当前的回合 - 无需阻塞/解除操作。选择“附带备注重新入队”则会带着你的备注从头重跑任务。',
   commentsHelp: '评论会添加到任务讨论串。工作单元领取任务时会将其作为上下文的一部分读取。',
   send: '发送',
   comment: '评论',
-  messageWorker: '给运行中的工作单元发消息…',
-  addComment: '添加评论…',
+  messageWorker: '给运行中的工作单元发消息...',
+  addComment: '添加评论...',
   deliveredLive: '几秒内送达运行中的工作单元。',
   requeueWithNote: '附带备注重新入队',
-  notePosted: '备注已发布 — 工作单元已重新入队',
+  notePosted: '备注已发布 - 工作单元已重新入队',
   activity: n => `活动・${n}`,
   runs: n => `运行・${n}`,
   workerLog: '工作单元日志',
   workerLogTail: '工作单元日志・末尾',
+  pauseDispatch: '暂停调度',
+  resumeDispatch: '恢复调度',
+  pauseDispatchTip: '停止新的看板工作。运行中的工作单元会完成；就绪队列会等到你恢复。',
+  resumeDispatchTip: '在下一个调度周期恢复 - 就绪卡片将重新开始。',
+  pausedBanner: '调度已暂停 - 新卡片等待，运行中的工作单元会完成。',
   attachments: n => `附件・${n}`,
   noAttachments: '暂无附件。',
   uploadAttachment: '上传附件',
@@ -875,13 +896,13 @@ const zh: KanbanMessages = {
   unpinBoard: '取消固定面板',
   pinnedBoards: '已固定面板',
   pinnedBoardsHint: '拖动或按 Alt + 左/右方向键重新排序',
-  newBoardDots: '新建面板…',
-  exportDots: '导出…',
-  importDots: '导入…',
-  renameDots: '重命名…',
-  settingsDots: '设置…',
-  exportBoardTitle: '导出面板…',
-  importBoardTitle: '导入面板…',
+  newBoardDots: '新建面板...',
+  exportDots: '导出...',
+  importDots: '导入...',
+  renameDots: '重命名...',
+  settingsDots: '设置...',
+  exportBoardTitle: '导出面板...',
+  importBoardTitle: '导入面板...',
   boardExported: path => `面板已导出至 ${path}`,
   boardImported: name => `已导入 ${name}`,
   boardImportedAs: slug => `该名称已被占用，已导入为 ${slug}`,
@@ -889,7 +910,7 @@ const zh: KanbanMessages = {
   deleteBoardTitle: name => `确定删除“${name}”？`,
   deleteBoardConfirm: '面板会被归档而非清除，其任务和附件仍保留在磁盘上，可以恢复。',
   boardArchived: path => `面板已归档至 ${path}`,
-  boardSettingsFor: name => `面板设置 — ${name}`,
+  boardSettingsFor: name => `面板设置 - ${name}`,
   name: '名称',
   boardNamePlaceholder: '面板名称',
   slug: slug => `slug: ${slug}`,
@@ -909,12 +930,12 @@ const zh: KanbanMessages = {
   auto: '自动',
   notify: {
     completedTitle: '任务已完成',
-    blockedTitle: '任务受阻 — 需要你的输入',
-    blockLoopTitle: '任务已转入分类 — 需要人工决定',
+    blockedTitle: '任务受阻 - 需要你的输入',
+    blockLoopTitle: '任务已转入分类 - 需要人工决定',
     gaveUpTitle: '任务已停止',
     gaveUpBody: 'Hermes 无法完成这个任务。打开看板查看原因并重新分配。',
-    crashedTitle: '任务遇到问题 — Hermes 将自动重试',
-    timedOutTitle: '任务耗时过长 — Hermes 将自动重试',
+    crashedTitle: '任务遇到问题 - Hermes 将自动重试',
+    timedOutTitle: '任务耗时过长 - Hermes 将自动重试',
     openKanban: '打开看板',
     artifacts: (n: number) => `${n} 个产物`
   }
@@ -924,13 +945,13 @@ const zhHant: KanbanMessages = {
   nav: '看板',
   openBoard: '看板：開啟面板',
   newTaskCommand: '看板：新增任務',
-  countTip: (running, ready) => `看板 — 執行中 ${running}、就緒 ${ready}`,
+  countTip: (running, ready) => `看板 - 執行中 ${running}、就緒 ${ready}`,
   col: {
-    triage: { label: '分類', help: '原始想法 — 由細化代理整理出規格。' },
+    triage: { label: '分類', help: '原始想法 - 由細化代理整理出規格。' },
     todo: { label: '待辦', help: '等待相依項目，或未指派。' },
     scheduled: { label: '已排程', help: '等待預定時間到來。' },
-    ready: { label: '就緒', help: '相依項目已滿足 — 指派一個設定檔，排程器便會執行它。' },
-    running: { label: '執行中', help: '已被工作單元領取 — 有代理在處理。由排程器設定。' },
+    ready: { label: '就緒', help: '相依項目已滿足 - 指派一個設定檔，排程器便會執行它。' },
+    running: { label: '執行中', help: '已被工作單元領取 - 有代理在處理。由排程器設定。' },
     blocked: { label: '受阻', help: '工作單元需要人工輸入。' },
     review: { label: '審查', help: '審查代理正在檢查工作。由排程器設定。' },
     done: { label: '完成', help: '已完成；相依它的子任務變為就緒。' },
@@ -939,14 +960,14 @@ const zhHant: KanbanMessages = {
   locked: {
     review: '審查狀態由排程器在審查代理領取卡片時設定。',
     running: '執行中由排程器在工作單元領取卡片時設定。',
-    scheduled: '排程需要喚醒時間 — 由代理設定；無法拖入。'
+    scheduled: '排程需要喚醒時間 - 由代理設定；無法拖入。'
   },
   arcRunning: '有代理正在處理它。',
-  arcStale: '已領取，但超過 2 分鐘沒有工作單元心跳 — 排程器將重新領取。',
+  arcStale: '已領取，但超過 2 分鐘沒有工作單元心跳 - 排程器將重新領取。',
   title: '看板',
   orchestrationSettings: '編排設定',
   newTask: '新增任務',
-  filterCards: '篩選卡片…',
+  filterCards: '篩選卡片...',
   noMatch: '沒有符合篩選條件的任務',
   noTasks: '此面板尚無任務',
   open: '開啟',
@@ -955,7 +976,7 @@ const zhHant: KanbanMessages = {
   moveTo: label => `移至 ${label}`,
   delete: '刪除',
   reviewChecking: '審查代理正在檢查已完成的工作。',
-  attachedTip: name => `${name} 已接手 — 排程器將在下一個週期（≤1 分鐘）移交。`,
+  attachedTip: name => `${name} 已接手 - 排程器將在下一個週期（≤1 分鐘）移交。`,
   orchestratorTip: name => `${name}（編排者）將在下一個週期領取並撰寫規格。`,
   autoAssignTip: name => `將在下一個排程週期自動指派給「${name}」（kanban.default_assignee）。`,
   wontRun: '不會執行',
@@ -978,8 +999,8 @@ const zhHant: KanbanMessages = {
   archive: '封存',
   clearSelection: '清除選取（Esc）',
   refused: '被拒絕',
-  bulkFailed: (failed, total, err) => `${total} 個中有 ${failed} 個失敗 — ${err}。失敗的卡片仍保持選取。`,
-  titlePlaceholderTriage: '大致想法 — 細化代理會補全',
+  bulkFailed: (failed, total, err) => `${total} 個中有 ${failed} 個失敗 - ${err}。失敗的卡片仍保持選取。`,
+  titlePlaceholderTriage: '大致想法 - 細化代理會補全',
   titlePlaceholder: '標題',
   descPlaceholder: '描述（選填）',
   priority: '優先順序',
@@ -995,22 +1016,22 @@ const zhHant: KanbanMessages = {
   workspaceInheritGeneric: '留空則繼承面板的專案目錄。',
   assignee: '負責人',
   defaultOption: name => `${name}（預設）`,
-  parkedOption: '未指派（擱置 — 不會執行）',
+  parkedOption: '未指派（擱置 - 不會執行）',
   skills: '技能（以逗號分隔）',
   skillsPlaceholder: 'translation, github',
   parent: '父任務（完成前會阻擋）',
-  noParent: '— 無父任務 —',
+  noParent: '- 無父任務 -',
   goalMode: '目標模式（工作單元循環直到評判代理認可完成）',
-  creating: '建立中…',
+  creating: '建立中...',
   createTask: '建立任務',
   cancel: '取消',
   save: '儲存',
   estimate: '估算',
   estimateEffort: '估算工作量',
-  estimating: '估算中…',
+  estimating: '估算中...',
   reEstimate: '重新估算',
   makesModelCall: '會呼叫模型',
-  estimateTip: '由輔助模型對 token 數與複雜度的粗略估算 — 會呼叫模型。',
+  estimateTip: '由輔助模型對 token 數與複雜度的粗略估算 - 會呼叫模型。',
   estimateTipLong: '快速呼叫輔助模型來估算 token 數與複雜度。僅供參考，並非帳單。',
   roughEstimate: '粗略估算',
   tokUnit: 'tok',
@@ -1029,11 +1050,11 @@ const zhHant: KanbanMessages = {
   evtClaimedWorker: '被工作單元領取',
   evtWorkerStarted: '工作單元已啟動',
   evtCompleted: '已完成',
-  evtBlocked: '受阻 — 需要人工輸入',
+  evtBlocked: '受阻 - 需要人工輸入',
   evtUnblocked: col => `已解除阻擋${col ? ` → ${col}` : ' → 就緒'}`,
-  evtReclaimed: '已重新領取 — 已放回佇列',
+  evtReclaimed: '已重新領取 - 已放回佇列',
   evtSpecified: '分類代理已撰寫規格',
-  evtPromoted: '相依項目已完成 — 提升為就緒',
+  evtPromoted: '相依項目已完成 - 提升為就緒',
   evtScheduled: '已排程稍後執行',
   evtArchived: '已封存',
   evtReprioritized: priority => `優先順序設為 ${priority}`,
@@ -1057,7 +1078,7 @@ const zhHant: KanbanMessages = {
   consecutiveFailures: '連續失敗',
   lastFailureError: '最近失敗',
   unblockedMessage: id => `已解除 ${id} 的封鎖。任務將在下一輪排程中就緒。`,
-  readyUnassignedTitle: '就緒但未指派 — 這張卡片永遠不會執行。',
+  readyUnassignedTitle: '就緒但未指派 - 這張卡片永遠不會執行。',
   readyUnassignedBody:
     '排程器只領取有負責人的就緒卡片。在上方的負責人欄位選擇一個設定檔（或在編排設定中設定預設負責人），它會在一分鐘內執行。',
   diagnosticsN: n => `診斷・${n}`,
@@ -1073,19 +1094,24 @@ const zhHant: KanbanMessages = {
   blocks: '阻擋',
   comments: n => `留言・${n}`,
   commentsHelpRunning:
-    '此任務正在執行。你的備註會在幾秒內融入工作單元目前的回合 — 無需阻擋/解除操作。選擇「附上備註重新排入佇列」則會帶著你的備註從頭重跑任務。',
+    '此任務正在執行。你的備註會在幾秒內融入工作單元目前的回合 - 無需阻擋/解除操作。選擇「附上備註重新排入佇列」則會帶著你的備註從頭重跑任務。',
   commentsHelp: '留言會加入任務討論串。工作單元領取任務時會將其作為脈絡的一部分讀取。',
   send: '傳送',
   comment: '留言',
-  messageWorker: '傳訊給執行中的工作單元…',
-  addComment: '新增留言…',
+  messageWorker: '傳訊給執行中的工作單元...',
+  addComment: '新增留言...',
   deliveredLive: '幾秒內送達執行中的工作單元。',
   requeueWithNote: '附上備註重新排入佇列',
-  notePosted: '備註已發布 — 工作單元已重新排入佇列',
+  notePosted: '備註已發布 - 工作單元已重新排入佇列',
   activity: n => `活動・${n}`,
   runs: n => `執行・${n}`,
   workerLog: '工作單元日誌',
   workerLogTail: '工作單元日誌・末尾',
+  pauseDispatch: '暫停調度',
+  resumeDispatch: '恢復調度',
+  pauseDispatchTip: '停止新的看板工作。執行中的工作單元會完成；就緒佇列會等到你恢復。',
+  resumeDispatchTip: '在下一個調度週期恢復 - 就緒卡片將重新開始。',
+  pausedBanner: '調度已暫停 - 新卡片等待，執行中的工作單元會完成。',
   attachments: n => `附件・${n}`,
   noAttachments: '尚無附件。',
   uploadAttachment: '上傳附件',
@@ -1103,13 +1129,13 @@ const zhHant: KanbanMessages = {
   unpinBoard: '取消釘選面板',
   pinnedBoards: '已釘選面板',
   pinnedBoardsHint: '拖曳或按 Alt + 左/右方向鍵重新排序',
-  newBoardDots: '新增面板…',
-  exportDots: '匯出…',
-  importDots: '匯入…',
-  renameDots: '重新命名…',
-  settingsDots: '設定…',
-  exportBoardTitle: '匯出面板…',
-  importBoardTitle: '匯入面板…',
+  newBoardDots: '新增面板...',
+  exportDots: '匯出...',
+  importDots: '匯入...',
+  renameDots: '重新命名...',
+  settingsDots: '設定...',
+  exportBoardTitle: '匯出面板...',
+  importBoardTitle: '匯入面板...',
   boardExported: path => `面板已匯出至 ${path}`,
   boardImported: name => `已匯入 ${name}`,
   boardImportedAs: slug => `該名稱已被使用，已匯入為 ${slug}`,
@@ -1117,7 +1143,7 @@ const zhHant: KanbanMessages = {
   deleteBoardTitle: name => `確定刪除「${name}」？`,
   deleteBoardConfirm: '面板會被封存而非清除，其任務和附件仍保留在磁碟上，可以還原。',
   boardArchived: path => `面板已封存至 ${path}`,
-  boardSettingsFor: name => `面板設定 — ${name}`,
+  boardSettingsFor: name => `面板設定 - ${name}`,
   name: '名稱',
   boardNamePlaceholder: '面板名稱',
   slug: slug => `slug: ${slug}`,
@@ -1137,12 +1163,12 @@ const zhHant: KanbanMessages = {
   auto: '自動',
   notify: {
     completedTitle: '任務已完成',
-    blockedTitle: '任務受阻 — 需要你的輸入',
-    blockLoopTitle: '任務已轉入分類 — 需要人工決定',
+    blockedTitle: '任務受阻 - 需要你的輸入',
+    blockLoopTitle: '任務已轉入分類 - 需要人工決定',
     gaveUpTitle: '任務已停止',
     gaveUpBody: 'Hermes 無法完成這個任務。開啟看板查看原因並重新指派。',
-    crashedTitle: '任務遇到問題 — Hermes 將自動重試',
-    timedOutTitle: '任務耗時過長 — Hermes 將自動重試',
+    crashedTitle: '任務遇到問題 - Hermes 將自動重試',
+    timedOutTitle: '任務耗時過長 - Hermes 將自動重試',
     openKanban: '開啟看板',
     artifacts: (n: number) => `${n} 個產物`
   }
@@ -1152,7 +1178,7 @@ const zhHant: KanbanMessages = {
 export const KANBAN_LOCALES: PluginLocaleBundles = { en, ja, zh, 'zh-hant': zhHant }
 
 // Bind the message SHAPE to a plugin translator: string leaves resolve now,
-// function leaves forward their args through t(path, …). One tiny generic
+// function leaves forward their args through t(path, ...). One tiny generic
 // instead of a hand-written accessor per key.
 type Bound<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => string
@@ -1180,7 +1206,7 @@ function bind<T extends object>(t: PluginTranslate, template: T, prefix = ''): B
 
 export type KanbanText = Bound<KanbanMessages>
 
-/** The kanban strings for the active locale — one hook every component reads. */
+/** The kanban strings for the active locale - one hook every component reads. */
 export function useKanban(): KanbanText {
   const t = usePluginI18n('kanban')
 
