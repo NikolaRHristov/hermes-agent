@@ -40,13 +40,16 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import {
   $boardSlug,
+  activityKey,
   addComment,
   boardKeyPrefix,
   deleteTask,
   estimateTask,
+  fetchActivity,
   fetchLog,
   fetchProfiles,
   fetchTask,
+  fetchUsage,
   logKey,
   patchTask,
   profilesKey,
@@ -55,18 +58,21 @@ import {
   routedToScope,
   taskKey,
   uploadAttachment,
+  usageKey,
   useKanbanScope
 } from './api'
 import { ModelOverrideField, overridePatch } from './model-override'
 import {
   type Diagnostic,
   type DiagnosticAction,
+  type KanbanActivityMessage,
   type KanbanAttachment,
   type KanbanEvent,
+  type KanbanSessionUsage,
   type KanbanTaskDetail,
+  type KanbanUsage,
   SEVERITY_TONE,
-  type TaskEstimate,
-  type WorkerLog
+  type TaskEstimate
 } from './types'
 import {
   ago,
@@ -75,6 +81,7 @@ import {
   columnLabel,
   duration,
   errText,
+  FIELD_LABEL,
   isLockedTarget,
   type KanbanText,
   lockedReason,
@@ -682,39 +689,322 @@ function LinkChips({
   )
 }
 
+/** Worker-session telemetry for a card. The detail payload carries a snapshot
+ *  (every run's counters); while the card runs, `/tasks/:id/usage` is polled so
+ *  the numbers move with the worker instead of with the 30 s detail refresh. */
+function useTaskUsage(id: null | string, running: boolean, fallback: KanbanUsage | null | undefined): KanbanUsage | null {
+  const scope = useKanbanScope()
+  const slug = useValue($boardSlug)
+
+  const { data } = useQuery({
+    enabled: query => !!id && running && routedToScope(query),
+    queryFn: () => fetchUsage(id!),
+    queryKey: usageKey(scope, slug, id ?? ''),
+    refetchInterval: 2_000
+  })
+
+  return data ?? fallback ?? null
+}
+
+/** The worker's message stream as an append-only cursor. Reset on card change;
+ *  the poll asks only for messages newer than what is already rendered. */
+function useTaskActivity(id: null | string, running: boolean): KanbanActivityMessage[] {
+  const scope = useKanbanScope()
+  const slug = useValue($boardSlug)
+
+  const [feed, setFeed] = useState<{ cursor: number; id: null | string; items: KanbanActivityMessage[] }>({
+    cursor: 0,
+    id: null,
+    items: []
+  })
+
+  const { data } = useQuery({
+    enabled: query => !!id && routedToScope(query),
+    queryFn: () => fetchActivity(id!, feed.id === id ? feed.cursor : 0),
+    queryKey: activityKey(scope, slug, id ?? ''),
+    refetchInterval: running ? 2_000 : 15_000
+  })
+
+  useEffect(() => {
+    if (!data || !id) {
+      return
+    }
+
+    setFeed(prev => {
+      if (prev.id !== id) {
+        return { cursor: data.cursor, id, items: data.messages }
+      }
+
+      if (data.messages.length === 0) {
+        return prev
+      }
+
+      // A long run should not grow the drawer's memory without bound.
+      return { cursor: data.cursor, id, items: [...prev.items, ...data.messages].slice(-600) }
+    })
+  }, [data, id])
+
+  return feed.id === id ? feed.items : []
+}
+
+/** Incremental worker-log follow: the first read is the 16 KiB tail, then each
+ *  poll appends only the bytes written since (a `reset` replaces the buffer). */
+function useLiveWorkerLog(id: null | string, running: boolean): { exists: boolean; size: number; text: string } {
+  const scope = useKanbanScope()
+  const slug = useValue($boardSlug)
+
+  const [state, setState] = useState<{
+    exists: boolean
+    id: null | string
+    offset: number
+    size: number
+    text: string
+  }>({ exists: false, id: null, offset: 0, size: 0, text: '' })
+
+  const { data } = useQuery({
+    enabled: query => !!id && routedToScope(query),
+    queryFn: () => fetchLog(id!, state.id === id && state.offset > 0 ? state.offset : undefined),
+    queryKey: logKey(scope, slug, id ?? ''),
+    refetchInterval: running ? 2_000 : false
+  })
+
+  useEffect(() => {
+    if (!data || !id) {
+      return
+    }
+
+    setState(prev => {
+      const base = prev.id === id ? prev : { exists: false, id, offset: 0, size: 0, text: '' }
+      const next = data.next_offset ?? base.offset
+      let text = base.text
+
+      if (prev.id !== id || data.reset || (data.from_offset ?? 0) !== base.offset) {
+        text = data.content
+      } else if (data.content) {
+        text += data.content
+      }
+
+      return { exists: data.exists, id, offset: next, size: data.size_bytes, text }
+    })
+  }, [data, id])
+
+  return {
+    exists: state.id === id ? state.exists : false,
+    size: state.id === id ? state.size : 0,
+    text: state.id === id ? state.text : ''
+  }
+}
+
+// The empty-value glyph. Built from its code point because an editor in this
+// pipeline normalises a literal em dash back to a hyphen.
+const EM_DASH = String.fromCharCode(0x2014)
+
+const money = (value?: null | number): string =>
+  typeof value === 'number' ? `$${value.toFixed(value > 0 && value < 0.01 ? 4 : 2)}` : EM_DASH
+
+const clockTime = (seconds?: null | number): string =>
+  seconds ? new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''
+
+function Stat({ hint, label, value }: { hint?: ReactNode; label: string; value: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className={FIELD_LABEL}>{label}</span>
+      <span className="truncate text-[0.8125rem] font-medium tabular-nums text-(--ui-text-secondary)">{value}</span>
+      {hint ? <span className="truncate text-[0.625rem] tabular-nums text-(--ui-text-quaternary)">{hint}</span> : null}
+    </div>
+  )
+}
+
+/** The live stat block: token counters, call counts, cost, and the per-tool
+ *  histogram - everything the worker session reports, in the drawer's rhythm. */
+function UsageGrid({ running, usage }: { running: boolean; usage: KanbanUsage | null }) {
+  const k = useKanban()
+
+  const session: KanbanSessionUsage | null =
+    usage?.session ?? usage?.runs.find(run => run.usage)?.usage ?? null
+
+  if (!session) {
+    return <p className="text-[0.75rem] text-(--ui-text-quaternary)">{k.noUsage}</p>
+  }
+
+  const tools = (session.tools ?? []).map(tool => `${tool.name} ×${tool.count}`).join(' · ')
+  const elapsed = duration(session.started_at, session.ended_at ?? Math.floor(Date.now() / 1000))
+
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-(--ui-stroke-tertiary) px-3 py-2.5">
+      <div className="flex items-center gap-2">
+        <span
+          className={cn(
+            'size-1.5 shrink-0 rounded-full',
+            running ? 'animate-pulse bg-emerald-400' : 'bg-(--ui-text-quaternary)'
+          )}
+        />
+        <span className="text-[0.6875rem] font-medium text-(--ui-text-secondary)">{running ? k.liveNow : k.usage}</span>
+        {session.model && (
+          <span className="ml-auto min-w-0 truncate font-mono text-[0.625rem] text-(--ui-text-quaternary)" title={session.model}>
+            {session.model}
+          </span>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-2 min-[520px]:grid-cols-3">
+        <Stat
+          hint={`${k.tokensIn} ${compactNumber(session.input_tokens)} · ${k.tokensOut} ${compactNumber(session.output_tokens)}`}
+          label={k.tokens}
+          value={compactNumber(session.total_tokens)}
+        />
+        <Stat
+          hint={session.cache_write_tokens ? `${k.tokensOut} ${compactNumber(session.cache_write_tokens)}` : undefined}
+          label={k.tokensCached}
+          value={compactNumber(session.cache_read_tokens)}
+        />
+        <Stat label={k.toolCalls} value={session.tool_call_count} />
+        <Stat label={k.apiCalls} value={session.api_call_count} />
+        <Stat label={k.messages} value={session.message_count} />
+        <Stat hint={elapsed ?? undefined} label={k.estCost} value={money(session.estimated_cost_usd)} />
+      </div>
+      {tools && (
+        <p className="truncate font-mono text-[0.625rem] text-(--ui-text-quaternary)" title={tools}>
+          {tools}
+        </p>
+      )}
+    </div>
+  )
+}
+
+const ROLE_META: Record<string, { color?: string; icon: string }> = {
+  assistant: { icon: 'sparkle' },
+  system: { icon: 'info' },
+  tool: { color: 'var(--ui-text-secondary)', icon: 'tools' },
+  user: { icon: 'account' }
+}
+
+/** The running worker's message feed: time, actor, one-line result. Follows
+ *  the tail until the reader scrolls up (then offers the jump back). */
+function ActivityFeed({ messages, running }: { messages: KanbanActivityMessage[]; running: boolean }) {
+  const k = useKanban()
+  const scroller = useRef<HTMLDivElement>(null)
+  const follow = useRef(true)
+  const [following, setFollowing] = useState(true)
+
+  useEffect(() => {
+    if (follow.current && scroller.current) {
+      scroller.current.scrollTop = scroller.current.scrollHeight
+    }
+  }, [messages.length])
+
+  const jump = () => {
+    follow.current = true
+    setFollowing(true)
+
+    if (scroller.current) {
+      scroller.current.scrollTop = scroller.current.scrollHeight
+    }
+  }
+
+  return (
+    <div className="relative">
+      <div
+        className="flex max-h-[18rem] min-h-[6rem] flex-col gap-1 overflow-y-auto rounded-md border border-(--ui-stroke-tertiary) px-2 py-1.5"
+        onScroll={event => {
+          const el = event.currentTarget
+          const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+
+          follow.current = atBottom
+          setFollowing(atBottom)
+        }}
+        ref={scroller}
+      >
+        {messages.length === 0 ? (
+          <p className="px-1 py-2 text-[0.75rem] text-(--ui-text-quaternary)">{k.noUsage}</p>
+        ) : (
+          messages.map(message => {
+            const meta = ROLE_META[message.role] ?? { icon: 'circle-outline' }
+
+            return (
+              <div className="flex items-baseline gap-2 text-[0.6875rem]" key={message.id}>
+                <span className="w-[4.25rem] shrink-0 text-right font-mono text-[0.6rem] text-(--ui-text-quaternary)">
+                  {clockTime(message.timestamp)}
+                </span>
+                <span className="shrink-0" style={{ color: meta.color }}>
+                  <Codicon name={meta.icon} size="0.7rem" />
+                </span>
+                <span
+                  className="w-[4.5rem] shrink-0 truncate font-medium text-(--ui-text-tertiary)"
+                  title={message.tool_name ?? message.role}
+                >
+                  {message.tool_name ?? message.role}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-(--ui-text-secondary)" title={message.preview}>
+                  {message.preview || EM_DASH}
+                </span>
+                {message.token_count ? (
+                  <span className="shrink-0 font-mono text-[0.6rem] text-(--ui-text-quaternary)">
+                    {compactNumber(message.token_count)}
+                  </span>
+                ) : null}
+              </div>
+            )
+          })
+        )}
+      </div>
+      {!following && running && (
+        <Button className="absolute right-2 bottom-2" onClick={jump} size="xs" variant="secondary">
+          <Codicon name="arrow-down" size="0.7rem" />
+          {k.followLive}
+        </Button>
+      )}
+    </div>
+  )
+}
+
 /** The main column's feed: Comments (default) / Activity / Runs / Worker log,
  *  selected Jira-style with a segmented control ("Activity ▸ Show: …"). The
  *  control hides itself when only comments exist — nothing to switch to. */
 function FeedTabs({
+  activity,
   commentPending,
   detail,
   log,
   onComment,
   onRequeue,
-  running
+  running,
+  usage
 }: {
+  activity: KanbanActivityMessage[]
   commentPending: boolean
   detail: KanbanTaskDetail
-  log: null | WorkerLog
+  log: { exists: boolean; size: number; text: string }
   onComment: (body: string) => void
   onRequeue: (body: string) => void
   running: boolean
+  usage: KanbanUsage | null
 }) {
   const k = useKanban()
-  const [tab, setTab] = useState<'activity' | 'comments' | 'log' | 'runs'>('comments')
+  // null = follow the card's default (live while running, comments otherwise);
+  // the parent keys this component by task id, so a new card starts fresh.
+  const [chosen, setChosen] = useState<null | 'activity' | 'comments' | 'live' | 'log' | 'runs'>(null)
+  const tab = chosen ?? (running ? 'live' : 'comments')
 
-  const hasLog = !!log?.exists && !!log.content
-  const switchable = detail.events.length > 0 || detail.runs.length > 0 || hasLog
+  const hasLog = !!log.exists && !!log.text
+  const hasLive = running || activity.length > 0 || !!usage?.session
+  const switchable = detail.events.length > 0 || detail.runs.length > 0 || hasLog || hasLive
 
   const tabs = [
     { id: 'comments' as const, label: k.comments(detail.comments.length) },
+    ...(hasLive ? [{ id: 'live' as const, label: k.live }] : []),
     { id: 'activity' as const, label: k.activity(detail.events.length) },
     { id: 'runs' as const, label: k.runs(detail.runs.length) },
     { id: 'log' as const, label: k.workerLog }
   ].filter(
     t =>
       t.id === 'comments' ||
-      (t.id === 'activity' ? detail.events.length > 0 : t.id === 'runs' ? detail.runs.length > 0 : hasLog)
+      (t.id === 'live'
+        ? hasLive
+        : t.id === 'activity'
+          ? detail.events.length > 0
+          : t.id === 'runs'
+            ? detail.runs.length > 0
+            : hasLog)
   )
 
   const help = (
@@ -745,6 +1035,12 @@ function FeedTabs({
           <CommentComposer onRequeue={onRequeue} onSubmit={onComment} pending={commentPending} running={running} />
         </>
       )}
+      {tab === 'live' && (
+        <div className="flex flex-col gap-3">
+          <UsageGrid running={running} usage={usage} />
+          <ActivityFeed messages={activity} running={running} />
+        </div>
+      )}
       {tab === 'activity' && (
         <ScrollFade deps={detail.events.length} max="7rem">
           <ul className="flex flex-col gap-1">
@@ -771,6 +1067,7 @@ function FeedTabs({
           <ul className="flex flex-col gap-1.5">
             {detail.runs.map(run => {
               const failed = ['crashed', 'failed', 'timed_out', 'gave_up'].includes(run.outcome ?? run.status)
+              const runUsage = detail.usage?.runs.find(entry => String(entry.run_id) === String(run.id))?.usage
 
               return (
                 <li className="flex flex-col gap-0.5 text-[0.6875rem]" key={run.id}>
@@ -781,6 +1078,11 @@ function FeedTabs({
                     {run.profile && <span className="text-(--ui-text-tertiary)">{run.profile}</span>}
                     {duration(run.started_at, run.ended_at) && (
                       <span className="text-(--ui-text-quaternary)">{duration(run.started_at, run.ended_at)}</span>
+                    )}
+                    {runUsage && (
+                      <span className="text-(--ui-text-quaternary)">
+                        {compactNumber(runUsage.total_tokens)} {k.tokUnit} · {runUsage.tool_call_count} {k.toolCalls}
+                      </span>
                     )}
                     <span className="ml-auto shrink-0 text-(--ui-text-quaternary)">
                       {ago(run.ended_at ?? run.started_at)}
@@ -803,9 +1105,20 @@ function FeedTabs({
         </ScrollFade>
       )}
       {tab === 'log' && (
-        <ScrollFade deps={log?.content.length} max="12rem">
-          <LogView className="border-0 px-0">{log!.content}</LogView>
-        </ScrollFade>
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2 text-[0.625rem] text-(--ui-text-quaternary)">
+            <span className="font-mono tabular-nums">{compactNumber(log.size)} B</span>
+            {running && (
+              <span className="inline-flex items-center gap-1 text-emerald-400">
+                <span className="size-1 rounded-full bg-emerald-400" />
+                {k.liveNow}
+              </span>
+            )}
+          </div>
+          <ScrollFade deps={log.text.length} max="12rem">
+            <LogView className="border-0 px-0">{log.text}</LogView>
+          </ScrollFade>
+        </div>
       )}
     </div>
   )
@@ -823,7 +1136,7 @@ function FeedTabs({
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
-        <SegmentedControl onChange={setTab} options={tabs} value={tab} />
+        <SegmentedControl onChange={setChosen} options={tabs} value={tab} />
         {help}
       </div>
       {body}
@@ -859,12 +1172,11 @@ export function TaskDrawer({
   const running = task?.status === 'running'
   const defaultAssignee = useDefaultAssignee()
 
-  const { data: log } = useQuery({
-    enabled: query => !!id && routedToScope(query),
-    queryFn: () => fetchLog(id!),
-    queryKey: logKey(scope, slug, id ?? ''),
-    refetchInterval: running ? 3_000 : 15_000
-  })
+  const log = useLiveWorkerLog(id, running)
+  const activity = useTaskActivity(id, running)
+  const usage = useTaskUsage(id, running, detail?.usage)
+  // The newest session with counters: the live one, else the latest run's.
+  const sessionUsage = usage?.session ?? usage?.runs.find(run => run.usage)?.usage ?? null
 
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: taskKey(scope, slug, id!) })
@@ -1090,12 +1402,15 @@ export function TaskDrawer({
                   )}
 
                   <FeedTabs
+                    activity={activity}
                     commentPending={commentMut.isPending || requeueMut.isPending}
                     detail={detail}
-                    log={log ?? null}
+                    key={task.id}
+                    log={log}
                     onComment={body => commentMut.mutate(body)}
                     onRequeue={body => requeueMut.mutate(body)}
                     running={running}
+                    usage={usage}
                   />
                 </div>
               </div>
@@ -1165,6 +1480,28 @@ export function TaskDrawer({
                 {task.created_by && <MetaRow label={k.metaCreatedBy}>{task.created_by}</MetaRow>}
                 {ago(task.created_at) && <MetaRow label={k.metaCreated}>{ago(task.created_at)}</MetaRow>}
                 {running && task.worker_pid ? <MetaRow label={k.metaWorkerPid}>{task.worker_pid}</MetaRow> : null}
+                {sessionUsage && (
+                  <>
+                    <MetaRow label={k.tokens}>
+                      <span className="tabular-nums">
+                        {compactNumber(sessionUsage.total_tokens)} {k.tokUnit}
+                      </span>
+                      <span className="mt-0.5 block text-[0.625rem] tabular-nums text-(--ui-text-quaternary)">
+                        {k.tokensIn} {compactNumber(sessionUsage.input_tokens)} · {k.tokensOut}{' '}
+                        {compactNumber(sessionUsage.output_tokens)} · {k.tokensCached}{' '}
+                        {compactNumber(sessionUsage.cache_read_tokens)}
+                      </span>
+                    </MetaRow>
+                    <MetaRow label={k.usage}>
+                      <span className="tabular-nums">
+                        {sessionUsage.tool_call_count} {k.toolCalls} · {sessionUsage.api_call_count} {k.apiCalls}
+                      </span>
+                    </MetaRow>
+                    {sessionUsage.estimated_cost_usd != null && (
+                      <MetaRow label={k.estCost}>{money(sessionUsage.estimated_cost_usd)}</MetaRow>
+                    )}
+                  </>
+                )}
                 <EstimateSection id={task.id} />
 
                 {Array.isArray(detail.attachments) && (

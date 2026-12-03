@@ -32,6 +32,8 @@ let detail: object
 let client: QueryClient
 let disposeApi: () => void
 let disposeLocales: () => void
+let usageResponse: object = { task_id: 't_example', running: false, session: null, runs: [], totals: { sessions: 0 } }
+let activityResponse: object = { session_id: null, cursor: 0, messages: [], more: false }
 
 const rest = vi.fn(async (path: string, options?: PluginRestOptions): Promise<unknown> => {
   if (path === '/tasks/t_example/attachments' && options?.method === 'POST') {
@@ -49,7 +51,15 @@ const rest = vi.fn(async (path: string, options?: PluginRestOptions): Promise<un
   }
 
   if (path.startsWith('/tasks/t_example/log?')) {
-    return { exists: false, content: '', size_bytes: 0, truncated: false }
+    return { exists: false, content: '', size_bytes: 0, truncated: false, from_offset: 0, next_offset: 0, reset: false }
+  }
+
+  if (path === '/tasks/t_example/usage') {
+    return usageResponse
+  }
+
+  if (path.startsWith('/tasks/t_example/activity?')) {
+    return activityResponse
   }
 
   if (path === '/profiles') {
@@ -65,6 +75,8 @@ const rest = vi.fn(async (path: string, options?: PluginRestOptions): Promise<un
 
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  usageResponse = { task_id: 't_example', running: false, session: null, runs: [], totals: { sessions: 0 } }
+  activityResponse = { session_id: null, cursor: 0, messages: [], more: false }
   disposeLocales = registerPluginLocales('kanban', KANBAN_LOCALES)
   disposeApi = bindApi(
     async <T,>(path: string, options?: PluginRestOptions) => (await rest(path, options)) as T,
@@ -432,5 +444,59 @@ describe('blocked task detail', () => {
         expect.objectContaining({ method: 'PATCH', body: { status: 'ready' } })
       )
     )
+  })
+})
+
+// A running card is a live surface: the drawer opens on its telemetry, and the
+// counters/activity come from the worker session the backend joined.
+describe('live worker telemetry', () => {
+  const usage = {
+    task_id: 't_example',
+    running: true,
+    session: {
+      found: true,
+      session_id: 's1',
+      model: 'model-x',
+      running: true,
+      total_tokens: 1500,
+      input_tokens: 1200,
+      output_tokens: 300,
+      cache_read_tokens: 8000,
+      cache_write_tokens: 0,
+      reasoning_tokens: 0,
+      message_count: 9,
+      tool_call_count: 4,
+      api_call_count: 3,
+      estimated_cost_usd: 0.25,
+      tools: [{ name: 'terminal', count: 2 }]
+    },
+    runs: [],
+    totals: { input_tokens: 1200, output_tokens: 300, cache_read_tokens: 8000, tool_call_count: 4, api_call_count: 3, message_count: 9, estimated_cost_usd: 0.25, sessions: 1 }
+  }
+
+  it('opens a running card on the live tab with counters and its activity stream', async () => {
+    detail = {
+      ...legacyDetail,
+      attachments: [],
+      task: { ...legacyDetail.task, status: 'running', worker_pid: 4242 },
+      usage
+    }
+    usageResponse = usage
+    activityResponse = {
+      session_id: 's1',
+      cursor: 2,
+      more: false,
+      messages: [
+        { id: 1, role: 'assistant', tool_name: null, preview: 'Reading the card.', tool_calls: [], token_count: null, timestamp: 100 },
+        { id: 2, role: 'tool', tool_name: 'terminal', preview: 'git status --short', tool_calls: [], token_count: 12, timestamp: 101 }
+      ]
+    }
+    openDrawer()
+
+    expect((await screen.findAllByText(en.liveNow)).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(en.tokens).length).toBeGreaterThan(0)
+    expect(screen.getByText('terminal ×2')).toBeTruthy()
+    expect(await screen.findByText('git status --short')).toBeTruthy()
+    expect(screen.getByText('Reading the card.')).toBeTruthy()
   })
 })
