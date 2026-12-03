@@ -34,11 +34,13 @@ import type {
   BoardImportResult,
   BoardMeta,
   BoardsResponse,
+  KanbanActivity,
   KanbanBoard,
   KanbanProfile,
   KanbanProject,
   KanbanTask,
   KanbanTaskDetail,
+  KanbanUsage,
   OrchestrationSettings,
   TaskEstimate,
   WorkerLog
@@ -421,6 +423,8 @@ export const boardKey = (scope: string, slug: string, archived: boolean) =>
   [...boardKeyPrefix(scope), slug, archived] as const
 export const taskKey = (scope: string, slug: string, id: string) => ['kanban', 'task', scope, slug, id] as const
 export const logKey = (scope: string, slug: string, id: string) => ['kanban', 'log', scope, slug, id] as const
+export const usageKey = (scope: string, slug: string, id: string) => ['kanban', 'usage', scope, slug, id] as const
+export const activityKey = (scope: string, slug: string, id: string) => ['kanban', 'activity', scope, slug, id] as const
 export const boardsKey = (scope: string) => ['kanban', 'boards', scope] as const
 export const profilesKey = (scope: string) => ['kanban', 'profiles', scope] as const
 export const projectsKey = (scope: string) => ['kanban', 'projects', scope] as const
@@ -438,8 +442,17 @@ export const fetchTask = async (id: string) => {
   return { ...detail, downloadAttachment }
 }
 
-/** Worker stdout/stderr tail (last 16 KiB — plenty for the drawer). */
-export const fetchLog = (id: string) => call<WorkerLog>(withBoard(`/tasks/${id}/log`, { tail: '16384' }))
+/** Worker stdout/stderr tail (last 16 KiB - plenty for the drawer). With
+ *  `since`, only the bytes after that offset are returned (live follow). */
+export const fetchLog = (id: string, since?: number) =>
+  call<WorkerLog>(withBoard(`/tasks/${id}/log`, since === undefined ? { tail: '16384' } : { since: String(since) }))
+
+/** Per-run token/call counters + the live session for a running card. */
+export const fetchUsage = (id: string) => call<KanbanUsage>(withBoard(`/tasks/${id}/usage`))
+
+/** The worker session's message stream after `afterId` (cursor poll). */
+export const fetchActivity = (id: string, afterId: number) =>
+  call<KanbanActivity>(withBoard(`/tasks/${id}/activity`, { after_id: String(afterId), limit: '400' }))
 
 export const fetchBoards = () => call<BoardsResponse>('/boards')
 
