@@ -1,4 +1,4 @@
-"""Kanban dashboard plugin — backend API routes, mounted at /api/plugins/kanban/.
+"""Kanban dashboard plugin - backend API routes, mounted at /api/plugins/kanban/.
 
 Every handler is a thin wrapper around ``hermes_cli.kanban_db`` (the same code paths the CLI
 and gateway ``/kanban`` command use, so the surfaces cannot drift). The ``/events`` WebSocket
@@ -40,6 +40,38 @@ from hermes_cli.kanban_db import KANBAN_ATTACHMENT_MAX_BYTES, _collision_free_pa
 
 log = logging.getLogger(__name__)
 
+
+def _load_sibling_module(name: str):
+    """Import a helper that sits beside this file.
+
+    Dashboard APIs are loaded as standalone modules (``spec_from_file_location``
+    with no package), so ``from . import`` has no parent to resolve against.
+    Failure is non-fatal: the board still renders without telemetry.
+    """
+    import importlib.util
+    import sys
+
+    module_name = f"hermes_dashboard_plugin_kanban_{name}"
+    cached = sys.modules.get(module_name)
+    if cached is not None:
+        return cached
+    path = Path(__file__).resolve().parent / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load dashboard helper {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+try:
+    ku = _load_sibling_module("kanban_usage")
+except Exception:  # pragma: no cover - a broken helper must not take the board down
+    log.exception("kanban usage helper failed to load; telemetry disabled")
+    ku = None
+
+
 router = APIRouter()
 
 _BOARD_Q = Query(None, description="Kanban board slug (omit for current)")
@@ -71,7 +103,7 @@ def _resolve_board(board: Optional[str]) -> Optional[str]:
         if not kanban_db.board_exists(normed):
             raise HTTPException(status_code=404, detail=f"board {normed!r} does not exist")
         # An archived board has a tombstone board.json; it must not be openable
-        # (connect() would refuse anyway) — a stale dashboard tab gets a clean
+        # (connect() would refuse anyway) - a stale dashboard tab gets a clean
         # 404 instead of a resurrection or a 500 (#43243).
         if kanban_db.read_board_metadata(normed).get("archived"):
             raise HTTPException(status_code=404, detail=f"board {normed!r} is archived")
@@ -205,7 +237,7 @@ def _placeholders(ids: list) -> str:
 
 def _compute_task_diagnostics(conn: sqlite3.Connection, task_ids: Optional[list[str]] = None) -> dict[str, list[dict]]:
     """``{task_id: [diagnostic_dict, ...]}`` (tasks with none omitted) via three aggregate
-    queries (tasks, events, runs) — slurps the board; paginate if profiling shows a hotspot."""
+    queries (tasks, events, runs) - slurps the board; paginate if profiling shows a hotspot."""
     from hermes_cli.config import load_config
 
     if task_ids is not None and not task_ids:
@@ -277,7 +309,7 @@ def _links_for(conn: sqlite3.Connection, task_id: str) -> dict[str, list[str]]:
 
 def _link_tasks(conn: sqlite3.Connection, links: dict[str, list[str]]) -> list[dict]:
     """One {id, title, status} row per linked task, so UIs can render titles
-    instead of raw ids. Dropped/foreign rows are simply absent — callers fall
+    instead of raw ids. Dropped/foreign rows are simply absent - callers fall
     back to the id."""
     rows = []
     for task_id in dict.fromkeys([*links["parents"], *links["children"]]):
@@ -333,6 +365,14 @@ def get_board(
             d["comment_count"] = comment_counts.get(t.id, 0)
             d["progress"] = progress.get(t.id)  # None when the task has no children
             _attach_diagnostics(d, diagnostics_per_task.get(t.id))
+            # A running card's live token/call counters ride the board snapshot
+            # so the tile can show them without a per-card request. Best-effort:
+            # the session store is another profile's file.
+            if t.status == "running" and ku is not None:
+                try:
+                    d["usage"] = ku.running_usage(conn, t)
+                except Exception:
+                    log.debug("kanban running usage failed for %s", t.id, exc_info=True)
             columns[t.status if t.status in columns else "todo"].append(d)
 
         # Queue lanes keep the list_tasks dispatch order; the done column is
@@ -346,7 +386,7 @@ def get_board(
         # List of known assignees for the lane-by-profile sub-grouping.
         # Uses kanban_db.known_assignees so the lane set unions profiles
         # currently holding non-archived tasks with profiles configured on
-        # disk — a freshly-added profile shows up as a (possibly empty)
+        # disk - a freshly-added profile shows up as a (possibly empty)
         # lane immediately, matching the assignee picker at /assignees
         # which already uses this helper.
         assignees = [entry["name"] for entry in kanban_db.known_assignees(conn)]
@@ -398,6 +438,12 @@ def get_task(
         child_summaries = kanban_db.latest_summaries(conn, links["children"])
         children = filter(None, (kanban_db.get_task(conn, cid) for cid in links["children"]))
         _attach_diagnostics(task_d, _compute_task_diagnostics(conn, task_ids=[task_id]).get(task_id) or [])
+        usage = None
+        if ku is not None:
+            try:
+                usage = ku.task_usage(conn, task)
+            except Exception:
+                log.debug("kanban task usage failed for %s", task_id, exc_info=True)
         return {
             "task": task_d,
             "comments": [asdict(c) for c in kanban_db.list_comments(conn, task_id)],
@@ -405,6 +451,7 @@ def get_task(
             "attachments": [_attachment_dict(a) for a in kanban_db.list_attachments(conn, task_id)],
             "links": links,
             "link_tasks": _link_tasks(conn, links),
+            "usage": usage,
             "child_results": [
                 {"id": c.id, "title": c.title, "status": c.status, "latest_summary": child_summaries.get(c.id), "result": c.result}
                 for c in children],
@@ -430,7 +477,7 @@ class CreateTaskBody(BaseModel):
     goal_max_turns: Optional[int] = None
     model_override: Optional[str] = None
     provider_override: Optional[str] = None
-    reasoning_effort: Optional[str] = None  # none|minimal|…|ultra; None inherits the profile's level
+    reasoning_effort: Optional[str] = None  # none|minimal|...|ultra; None inherits the profile's level
     project_id: Optional[str] = None  # None inherits the board's scoped project (if any)
 
 
@@ -459,7 +506,7 @@ def create_task(payload: CreateTaskBody, board: Optional[str] = Query(None)):
         return body
 
 
-# --- Attachments — upload / list / download / delete ------------------------
+# --- Attachments - upload / list / download / delete ------------------------
 # Size cap, filename sanitiser, and collision resolver live in ``kanban_db`` so the
 # dashboard, agent toolset, and CLI share one implementation.
 
@@ -483,7 +530,7 @@ async def upload_task_attachment(
         safe_name = _safe_attachment_name(file.filename or "")
         dest_dir = kanban_db.task_attachments_dir(task_id, board=board)
         dest_dir.mkdir(parents=True, exist_ok=True)
-        dest_path = _collision_free_path(dest_dir, safe_name)  # foo.pdf → foo (1).pdf …
+        dest_path = _collision_free_path(dest_dir, safe_name)  # foo.pdf → foo (1).pdf ...
         total = 0  # stream in chunks with a hard size cap so one upload can't fill the disk
         try:
             with open(dest_path, "wb") as out:  # noqa: ASYNC230 -- chunked local write of the upload stream; open() is non-blocking in practice
@@ -653,7 +700,7 @@ def _patch_status(conn, task_id: str, payload: UpdateTaskBody, review_assignee_d
     blockers = _parents_blocking_ready(conn, task_id) if s == "ready" else []
     if blockers:
         names = ", ".join(f"{p['title']!r} ({p['id']}, status={p['status']})" for p in blockers)
-        raise _conflict(f"Cannot move to 'ready': blocked by parent(s) not done — {names}")
+        raise _conflict(f"Cannot move to 'ready': blocked by parent(s) not done - {names}")
     raise _conflict(_open_parent_refusal(conn, task_id, s) or f"status transition to {s!r} not valid from current state")
 
 
@@ -671,7 +718,7 @@ def _open_parent_refusal(conn, task_id: str, s: str) -> Optional[str]:
 
 def _patch_title_body(conn, task_id: str, payload: UpdateTaskBody, board: Optional[str]) -> None:
     """PATCH title/body phase: one UPDATE + ``edited`` event, then the post-commit observer
-    (field names only — values never leave the DB via this payload)."""
+    (field names only - values never leave the DB via this payload)."""
     with kanban_db.write_txn(conn):
         sets, vals = [], []
         if payload.title is not None:
@@ -757,7 +804,7 @@ def _set_status_direct(conn: sqlite3.Connection, task_id: str, new_status: str) 
             resume_status = kanban_db._retry_status_for_run(conn, task_id, prev["current_run_id"])
             if resume_status == "review":
                 effective_status = "review" if kanban_db._parents_satisfied(conn, task_id) else "todo"
-        # Never promote to 'ready' unless all parents are done/archived — otherwise the
+        # Never promote to 'ready' unless all parents are done/archived - otherwise the
         # dispatcher spawns a child whose upstream work hasn't completed.
         if effective_status == "ready" and not kanban_db._parents_satisfied(conn, task_id):
             return False
@@ -831,7 +878,7 @@ def delete_link(parent_id: str = Query(...), child_id: str = Query(...), board: 
 
 def _bulk_apply_one(conn, tid: str, payload: BulkTaskBody, board: Optional[str], entry: dict) -> None:
     """Apply the bulk patch to one task, recording refusals in ``entry`` without aborting the
-    remaining ops — except a rejected status verb (``_StatusRejected`` propagates)."""
+    remaining ops - except a rejected status verb (``_StatusRejected`` propagates)."""
     if payload.archive and not kanban_db.archive_task(conn, tid):
         entry.update(ok=False, error="archive refused")
     if payload.status is not None and not payload.archive:
@@ -859,7 +906,7 @@ def _bulk_apply_one(conn, tid: str, payload: BulkTaskBody, board: Optional[str],
 
 @router.post("/tasks/bulk")
 def bulk_update(payload: BulkTaskBody, board: Optional[str] = Query(None)):
-    """Apply the same patch to every id. Independent iteration — per-task
+    """Apply the same patch to every id. Independent iteration - per-task
     failures don't abort siblings; returns per-id outcome for partials."""
     ids = [i for i in (payload.ids or []) if i]
     if not ids:
@@ -879,7 +926,7 @@ def bulk_update(payload: BulkTaskBody, board: Optional[str] = Query(None)):
         return {"results": results}
 
 
-# --- Diagnostics — fleet-wide distress signals (see kanban_diagnostics) ------
+# --- Diagnostics - fleet-wide distress signals (see kanban_diagnostics) ------
 
 @router.get("/diagnostics")
 def list_diagnostics(
@@ -911,7 +958,7 @@ def list_diagnostics(
         return {"diagnostics": out, "count": sum(len(d["diagnostics"]) for d in out)}
 
 
-# --- Worker visibility — active-worker list, per-run inspect/terminate -------
+# --- Worker visibility - active-worker list, per-run inspect/terminate -------
 
 try:
     import psutil as _psutil
@@ -1001,7 +1048,7 @@ def terminate_run_endpoint(run_id: int, payload: TerminateRunBody, board: Option
         return {"ok": True, "run_id": run_id, "task_id": r.task_id}
 
 
-# --- Recovery actions — reclaim / specify / reassign / estimate -------------
+# --- Recovery actions - reclaim / specify / reassign / estimate -------------
 
 class ReclaimBody(BaseModel):
     reason: Optional[str] = None
@@ -1027,7 +1074,7 @@ class SpecifyBody(BaseModel):
 @router.post("/tasks/{task_id}/specify")
 def specify_task_endpoint(task_id: str, payload: SpecifyBody, board: Optional[str] = Query(None)):
     """Flesh out a triage task via the auxiliary LLM (``hermes kanban specify``). Non-OK is NOT
-    an HTTP error — the UI renders the reason inline. Sync ``def`` → runs in the threadpool."""
+    an HTTP error - the UI renders the reason inline. Sync ``def`` → runs in the threadpool."""
     outcome = _run_aux(board, "kanban_specify", "specify_task", task_id, payload.author)
     return {"ok": bool(outcome.ok), "task_id": outcome.task_id, "reason": outcome.reason, "new_title": outcome.new_title}
 
@@ -1061,7 +1108,7 @@ _ESTIMATE_SYSTEM_PROMPT = (
     '"complexity": "S"|"M"|"L", '
     '"rationale": "<one short sentence>"}\n'
     "Base the token figure on a realistic multi-turn agent run (reading files, "
-    "tool calls, edits, retries) — not a single reply. S≈small/localized, "
+    "tool calls, edits, retries) - not a single reply. S≈small/localized, "
     "M≈multi-file, L≈broad or ambiguous. Be honest that this is a rough guess.")
 
 
@@ -1086,11 +1133,11 @@ def estimate_task_endpoint(task_id: str, board: Optional[str] = Query(None)):
 
 def _cap(s: Optional[str], n: int) -> str:
     s = (s or "").strip()
-    return s if len(s) <= n else s[:n] + "…"
+    return s if len(s) <= n else s[:n] + "..."
 
 
 def _run_estimate(title: str, body: Optional[str], *, task_id: Optional[str]) -> dict:
-    """Never raises — config/parse/API errors become ``{"ok": False, "reason"}`` so the UI renders them inline."""
+    """Never raises - config/parse/API errors become ``{"ok": False, "reason"}`` so the UI renders them inline."""
     if not (title or "").strip():
         return {"ok": False, "reason": "a title is required to estimate"}
     try:
@@ -1255,17 +1302,73 @@ def get_assignees(board: Optional[str] = Query(None)):
 
 
 @router.get("/tasks/{task_id}/log")
-def get_task_log(task_id: str, tail: Optional[int] = Query(None, ge=1, le=2_000_000), board: Optional[str] = Query(None)):
+def get_task_log(
+    task_id: str,
+    tail: Optional[int] = Query(None, ge=1, le=2_000_000),
+    since: Optional[int] = Query(None, ge=0, description="Byte offset already rendered; returns only newer bytes"),
+    board: Optional[str] = Query(None),
+):
     """Worker stdout/stderr log. ``tail`` caps the response bytes; 404 if the
-    task never spawned. On-disk log rotates at 2 MiB with one ``.log.1`` kept."""
+    task never spawned. On-disk log rotates at 2 MiB with one ``.log.1`` kept.
+
+    ``since`` turns the read incremental: the live drawer keeps the offset of
+    what it rendered and appends the delta (``reset`` asks it to replace).
+    """
     with _board_conn(board) as (board, conn):
         _require_task(conn, task_id)
+    if since is not None:
+        return kanban_db.read_worker_log_since(task_id, offset=since, tail_bytes=tail, board=board)
     content = kanban_db.read_worker_log(task_id, tail_bytes=tail, board=board)
     log_path = kanban_db.worker_log_path(task_id, board=board)
     size = log_path.stat().st_size if log_path.exists() else 0
+    # Where the served window starts, so a client can continue with ?since=.
+    from_offset = max(0, size - len((content or "").encode("utf-8"))) if tail else 0
     return {
         "task_id": task_id, "path": str(log_path), "exists": content is not None,
-        "size_bytes": size, "content": content or "", "truncated": bool(tail and size > tail)}
+        "size_bytes": size, "content": content or "", "truncated": bool(tail and size > tail),
+        "from_offset": from_offset, "next_offset": size, "reset": False}
+
+
+@router.get("/tasks/{task_id}/usage")
+def get_task_usage(task_id: str, board: Optional[str] = Query(None)):
+    """Token + call counters per run, and the live session for a running card.
+
+    Reads the worker session's own ``state.db`` through the admission event the
+    gateway wrote; older boards without that event simply answer ``null``.
+    """
+    with _board_conn(board) as (board, conn):
+        task = _require_task(conn, task_id)
+        if ku is None:
+            return {"task_id": task_id, "running": task.status == "running", "session": None,
+                    "runs": [], "totals": {}}
+        try:
+            return ku.task_usage(conn, task)
+        except Exception:
+            log.exception("kanban usage read failed for %s", task_id)
+            raise HTTPException(status_code=500, detail="usage read failed")
+
+
+@router.get("/tasks/{task_id}/activity")
+def get_task_activity(
+    task_id: str,
+    after_id: int = Query(0, ge=0, description="Last message id already rendered"),
+    limit: int = Query(200, ge=1, le=1000),
+    board: Optional[str] = Query(None),
+):
+    """The worker session's live message stream (tool calls included).
+
+    ``after_id`` makes it a poller: the response carries ``cursor`` and only
+    messages newer than the cursor, so a running card's feed appends cheaply.
+    """
+    with _board_conn(board) as (board, conn):
+        task = _require_task(conn, task_id)
+        if ku is None:
+            return {"session_id": None, "cursor": after_id, "messages": [], "more": False}
+        try:
+            return ku.task_activity(conn, task, after_id=after_id, limit=limit)
+        except Exception:
+            log.exception("kanban activity read failed for %s", task_id)
+            raise HTTPException(status_code=500, detail="activity read failed")
 
 
 @router.post("/dispatch")
@@ -1419,7 +1522,7 @@ def list_boards(include_archived: bool = Query(False)):
     for b in boards:
         b["is_current"] = (b["slug"] == current)
         b["counts"] = _board_counts(b["slug"])
-        # Live cards only — archived tasks are hidden from every default board view,
+        # Live cards only - archived tasks are hidden from every default board view,
         # so counting them in the switcher badge would visibly disagree.
         b["total"] = sum(n for status, n in b["counts"].items() if status != "archived")
         b["default_workspace_kind"] = _default_workspace_kind(b)
@@ -1441,7 +1544,7 @@ def _validate_workdir(raw: str) -> str:
 
 @router.post("/boards")
 def create_board_endpoint(payload: CreateBoardBody):
-    """Create a board. Idempotent — ``slug`` collision returns the existing one."""
+    """Create a board. Idempotent - ``slug`` collision returns the existing one."""
     default_workdir = _validate_workdir(payload.default_workdir) if payload.default_workdir else None
     # A chosen project's primary repo becomes the default workdir unless one was passed explicitly.
     project_id, _pname, primary_path = _resolve_project(payload.project_id)
@@ -1588,7 +1691,7 @@ def update_profile_description(profile_name: str, payload: DescribeBody):
 @router.post("/profiles/{profile_name}/describe-auto")
 def auto_describe_profile(profile_name: str, payload: DescribeAutoBody):
     """``hermes profile describe <name> --auto``: persist with ``description_auto: true``.
-    Non-OK outcomes are NOT HTTP errors — the UI renders the reason inline."""
+    Non-OK outcomes are NOT HTTP errors - the UI renders the reason inline."""
     with _errors_to_500("describer crashed"):
         from hermes_cli import profile_describer
         outcome = profile_describer.describe_profile(profile_name, overwrite=bool(payload.overwrite))
@@ -1706,7 +1809,7 @@ def _since_param(ws: WebSocket) -> Optional[int]:
     """The client's event cursor, or None when it sent none (or garbage).
 
     None starts the stream at the board's current tail. Only an explicit
-    ``since`` replays history — including ``since=0``. A client that just
+    ``since`` replays history - including ``since=0``. A client that just
     opened the board already holds the snapshot; replaying every
     ``task_events`` row (200 per 300 ms) turned each open into a refetch storm.
     """
@@ -1821,7 +1924,7 @@ async def stream_events(ws: WebSocket):
     try:
         # Capture the tail at accept, before the first wait, so an event that
         # lands in that window is still delivered. A missing cursor must not
-        # mean 0 — that replays the whole history.
+        # mean 0 - that replays the whole history.
         cursor = since if since is not None else await tail.latest()
         while True:
             # Race receive() against the poll interval so a disconnect is detected even when no
@@ -1831,7 +1934,7 @@ async def stream_events(ws: WebSocket):
                 if msg["type"] == "websocket.disconnect":
                     return
             except TimeoutError:
-                pass  # no client message — poll the DB
+                pass  # no client message - poll the DB
             cursor, events = await tail.poll(cursor)
             if events:
                 await ws.send_json({"events": events, "cursor": cursor})

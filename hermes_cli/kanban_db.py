@@ -3,11 +3,11 @@
 Lives under the shared Hermes root: ``default`` board DB at ``<root>/kanban.db`` (pre-boards
 back-compat), other boards at ``<root>/kanban/boards/<slug>/``; a worker on one board never sees
 another. Board resolution: ``board=`` arg > ``HERMES_KANBAN_BOARD`` > ``HERMES_KANBAN_DB`` (pins the
-file path) > ``<root>/kanban/current`` > ``default`` — but only for unfenced callers; the dispatcher
+file path) > ``<root>/kanban/current`` > ``default`` - but only for unfenced callers; the dispatcher
 injects these into workers, and dispatched workers (``HERMES_KANBAN_TASK``), delegated children and
 board-enumerating machine flows (gateway notifier/watcher/dispatcher, ``pin_first_board_resolution``)
 always resolve through the pin, so workers physically cannot see other boards.
-Concurrency: WAL + ``BEGIN IMMEDIATE`` + compare-and-swap on ``tasks.status``/``claim_lock`` —
+Concurrency: WAL + ``BEGIN IMMEDIATE`` + compare-and-swap on ``tasks.status``/``claim_lock`` -
 SQLite serializes writers so one claimer wins, losers see zero rows (no retries, no distributed
 locks). Schema: tasks, task_links, task_comments, task_events, task_runs, attachments, notify subs.
 """
@@ -119,7 +119,7 @@ VALID_WORKSPACE_KINDS = {"scratch", "worktree", "dir"}
 
 def normalize_reasoning_effort(effort: Optional[str]) -> Optional[str]:
     """``VALID_REASONING_EFFORTS`` or ``"none"`` (thinking off), case-insensitive;
-    empty/None = inherit the profile's own effort (NULL). Anything else raises —
+    empty/None = inherit the profile's own effort (NULL). Anything else raises -
     a typo'd level must not quietly hand the task back to the profile default."""
     from hermes_constants import VALID_REASONING_EFFORTS
 
@@ -244,11 +244,11 @@ _TICK_ACTIVITY_FIELDS = (
 def _fire_dispatch_tick_hook(
     result: DispatchResult, *, board: Optional[str] = None, dry_run: bool = False,
 ) -> None:
-    """``on_kanban_dispatch_tick`` — strictly AFTER ``_dispatch_tick_lock`` is
+    """``on_kanban_dispatch_tick`` - strictly AFTER ``_dispatch_tick_lock`` is
     released so a slow subscriber cannot stall a sibling dispatcher.
 
     Re-port of PR #56066 per the #64231 batch disposition: renamed to the taxonomy form and called by
-    ``dispatch_once`` strictly AFTER ``_dispatch_tick_lock`` has been released — the original fired inside
+    ``dispatch_once`` strictly AFTER ``_dispatch_tick_lock`` has been released - the original fired inside
     the lock, so a slow subscriber could extend the single-writer critical section and stall a sibling
     dispatcher's tick. Observer-only and fully best-effort: any subscriber failure is swallowed.
     """
@@ -311,7 +311,7 @@ DEFAULT_CRASH_GRACE_SECONDS = 30
 KANBAN_RATE_LIMIT_EXIT_CODE = 75
 
 # Worker exit "provider rejected the configuration": credential revoked (401/403), model gone
-# (404), TLS chain broken — a retry cannot fix it, so the dispatcher parks the card blocked on
+# (404), TLS chain broken - a retry cannot fix it, so the dispatcher parks the card blocked on
 # the FIRST occurrence instead of spending ``failure_limit`` identical spawns. 78 == BSD EX_CONFIG.
 KANBAN_TERMINAL_PROVIDER_EXIT_CODE = 78
 
@@ -333,7 +333,7 @@ _CURRENT_BOARD_OVERRIDE: ContextVar[str | None] = ContextVar(
     "hermes_kanban_current_board_override", default=None,
 )
 # Machine flows that enumerate boards (gateway notifier / watcher / dispatcher
-# ticks) resolve board paths env-pin-first — see pin_first_board_resolution().
+# ticks) resolve board paths env-pin-first - see pin_first_board_resolution().
 _PIN_FIRST_BOARD_RESOLUTION: ContextVar[bool] = ContextVar(
     "hermes_kanban_pin_first_board_resolution", default=False,
 )
@@ -344,7 +344,7 @@ def pin_first_board_resolution():
     """Resolve board paths env-pin-first for machine flows that enumerate boards.
 
     The gateway notifier, per-subscription cursor writes and the embedded
-    dispatcher poll every board slug from ``list_boards()`` — the slug is not
+    dispatcher poll every board slug from ``list_boards()`` - the slug is not
     caller intent, it is an iteration variable. On a box whose environment pins
     ``HERMES_KANBAN_DB`` (the dispatcher default) every slug must map to that
     one pinned file: the notifier dedupes resolved DB paths, and per-slug
@@ -411,20 +411,20 @@ def kanban_home() -> Path:
 
 
 def boards_root() -> Path:
-    """``<root>/kanban/boards`` — parent of the *additional* named boards.
+    """``<root>/kanban/boards`` - parent of the *additional* named boards.
     ``default`` is deliberately not here (its DB stays at ``<root>/kanban.db``)."""
     return kanban_home() / "kanban" / "boards"
 
 
 def current_board_path() -> Path:
-    """``<root>/kanban/current`` — one-line slug written by ``boards switch``; absent = ``default``."""
+    """``<root>/kanban/current`` - one-line slug written by ``boards switch``; absent = ``default``."""
     return kanban_home() / "kanban" / "current"
 
 
 def get_current_board() -> str:
     """Active slug: context override -> ``HERMES_KANBAN_BOARD`` -> ``<root>/kanban/current``
     (only while that board exists) -> ``DEFAULT_BOARD``. A malformed/stale slug
-    falls through — the dispatcher must never crash on a hand-edited file."""
+    falls through - the dispatcher must never crash on a hand-edited file."""
     def _existing(candidate: str) -> Optional[str]:
         if not candidate:
             return None
@@ -467,7 +467,7 @@ def get_current_board() -> str:
 
 def set_current_board(slug: str) -> Path:
     """Persist ``slug`` as the active board; returns the file written. Does NOT
-    check the board exists — callers do (so ``boards switch <typo>`` errors)."""
+    check the board exists - callers do (so ``boards switch <typo>`` errors)."""
     _assert_not_delegated_child_mutation()
     normed = _require_slug(slug)
     path = current_board_path()
@@ -485,7 +485,7 @@ def clear_current_board() -> None:
 
 def board_dir(board: Optional[str] = None) -> Path:
     """``<root>/kanban/boards/<slug>/``. For ``default`` this holds metadata
-    only (board.json, workspaces/, logs/) — its DB stays at ``<root>/kanban.db``
+    only (board.json, workspaces/, logs/) - its DB stays at ``<root>/kanban.db``
     for back-compat (:func:`kanban_db_path`).
     """
     return boards_root() / _slug_or_default(board)
@@ -508,7 +508,7 @@ def _explicit_board_slug(board: Optional[str]) -> Optional[str]:
     if board is not None:
         return _normalize_board_slug(board)
     # A caller-scoped board (CLI `hermes kanban --board B ...`, dashboard
-    # plugin_api) is explicit intent just like a direct board= argument —
+    # plugin_api) is explicit intent just like a direct board= argument -
     # without this a worker-pinned HERMES_KANBAN_DB silently outranks --board
     # (os-reviewer P1 on PR#107195 / t_11c4afd8).
     ctx = (_CURRENT_BOARD_OVERRIDE.get() or "").strip()
@@ -530,7 +530,7 @@ def _explicit_board_intent_pinned() -> bool:
     ``HERMES_DELEGATED_CHILD_CONTEXT`` marker). The pins ARE the "workers
     physically cannot see other boards" isolation (5ec6baa), and
     ``agent.delegation_context.kanban_path_is_fenced`` checks the pinned path /
-    fenced root — an explicit board that resolved elsewhere would also escape
+    fenced root - an explicit board that resolved elsewhere would also escape
     that fence."""
     if _PIN_FIRST_BOARD_RESOLUTION.get():
         return True
@@ -541,8 +541,8 @@ def _explicit_board_intent_pinned() -> bool:
 def _board_path(
     env_var: Optional[str], board: Optional[str], default_parts: tuple[str, ...], leaf: str,
 ) -> Path:
-    """Shared resolver. An explicit ``board=`` argument — or the scoped
-    ``--board`` context (:func:`scoped_current_board`) — outranks the ``env_var``
+    """Shared resolver. An explicit ``board=`` argument - or the scoped
+    ``--board`` context (:func:`scoped_current_board`) - outranks the ``env_var``
     pin ONLY where no fence applies (see :func:`_explicit_board_intent_pinned`):
     user-facing cross-board intent (CLI ``--board``, a model tool's ``board=``)
     is honored, but machine flows that enumerate boards (gateway notifier /
@@ -841,7 +841,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     -- of the profile's agent.reasoning_effort. NULL = profile setting.
     reasoning_effort     TEXT,
     -- Per-task override for the consecutive-failure circuit breaker.
-    -- The value is the failure count at which the breaker trips — e.g.
+    -- The value is the failure count at which the breaker trips - e.g.
     -- ``max_retries=1`` blocks on the first failure. NULL (the common
     -- case) falls through to the dispatcher-level ``kanban.failure_limit``
     -- config and then ``DEFAULT_FAILURE_LIMIT``.
@@ -873,7 +873,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     -- same truly-blocked reason after having been unblocked. When it reaches
     -- BLOCK_RECURRENCE_LIMIT the task is routed to ``triage`` instead of
     -- ``blocked`` so a cron can't spin it forever. Reset to 0 only on a
-    -- successful completion — NOT on unblock (resetting on unblock is exactly
+    -- successful completion - NOT on unblock (resetting on unblock is exactly
     -- the amnesia that let the loop run unbounded).
     block_recurrences    INTEGER NOT NULL DEFAULT 0
 );
@@ -1011,7 +1011,7 @@ def _host_prefix() -> str:
 
 def _validate_model_override(model: Optional[str], provider: Optional[str]) -> tuple[Optional[str], Optional[str]]:
     """Strip both; a provider without a model is rejected (a bare ``--provider``
-    would re-resolve the profile's model against another backend — exactly
+    would re-resolve the profile's model against another backend - exactly
     the mismatch the override exists to kill)."""
     model = (model or "").strip() or None
     provider = (provider or "").strip() or None
@@ -1139,7 +1139,7 @@ def create_task(
     ``creator_task_id``: inherit durable session/subscriptions independently of
     dependency edges; an explicit ``session_id`` still wins.
     ``project_source_task_id``: cross-profile fallback when ``project_id`` is not
-    in the active profile's projects.db — see ``_resolve_project_link``.
+    in the active profile's projects.db - see ``_resolve_project_link``.
     ``workspace_kind=None`` (omitted) inherits a project-scoped board's project;
     an explicit ``"scratch"`` or ``project_id=""`` is a request for no project.
     """
@@ -1589,7 +1589,7 @@ def _linked_ids(conn: sqlite3.Connection, want: str, where: str, task_id: str) -
     return [r[want] for r in rows]
 
 
-# Dependency edge removed — re-evaluate promotion eligibility for the child immediately. Matches the
+# Dependency edge removed - re-evaluate promotion eligibility for the child immediately. Matches the
 # contract of complete_task and unblock_task; without this the child stays stuck in todo until the next
 # dispatcher tick or a manual `hermes kanban recompute` (issue #22459).
 def parent_ids(conn: sqlite3.Connection, task_id: str) -> list[str]:
@@ -1663,7 +1663,7 @@ def list_comments(conn: sqlite3.Connection, task_id: str) -> list[Comment]:
 def list_comments_after(
     conn: sqlite3.Connection, task_id: str, *, after_id: int = 0
 ) -> list[Comment]:
-    """Comments with ``id > after_id`` — keyed on rowid, not ``created_at``, so a
+    """Comments with ``id > after_id`` - keyed on rowid, not ``created_at``, so a
     same-second burst is never skipped (live worker comment bridge)."""
     rows = conn.execute(
         "SELECT id, task_id, author, body, created_at FROM task_comments "
@@ -1887,7 +1887,7 @@ def _end_or_synthesize_run(
     """:func:`_end_run`; when no run was active and ``synthesize`` holds, record a
     zero-duration run instead so the handoff fields survive in attempt history.
     ``profile`` overrides the profile read off the task row for the synthesized
-    run — transitions that reassign the task (e.g. review handoff) pass the
+    run - transitions that reassign the task (e.g. review handoff) pass the
     acting profile captured before the rewrite."""
     run_id = _end_run(conn, task_id, outcome=outcome, status=status, summary=summary, metadata=metadata)
     if run_id is None and synthesize:
@@ -1937,10 +1937,10 @@ def _synthesize_ended_run(
 def _has_sticky_block(conn: sqlite3.Connection, task_id: str) -> bool:
     """True when the newest ``blocked``/``unblocked``/``gave_up`` event says the
     block must wait for an operator: an explicit ``kanban_block`` (#28712), or a
-    breaker trip ``_record_task_failure`` stamped ``sticky`` — the clean-exit
+    breaker trip ``_record_task_failure`` stamped ``sticky`` - the clean-exit
     protocol-violation budget or a systemic same-error wave. Those trip on a
     policy independent of ``consecutive_failures``, so ``recompute_ready``'s
-    counter check cannot see them — without this the trip is promoted back to
+    counter check cannot see them - without this the trip is promoted back to
     ``ready`` in the same tick and the card respawns forever. A plain
     (unified-budget) ``gave_up`` carries no marker and is judged by the counter,
     so raising ``failure_limit`` or ``assign_task`` to a fresh profile still
@@ -1994,14 +1994,14 @@ def _resume_status_from_events(conn: sqlite3.Connection, task_id: str) -> str:
 
 def recompute_ready(conn: sqlite3.Connection, failure_limit: int | None = None) -> int:
     """Promote ``todo``/``blocked`` tasks whose parents are all done/archived;
-    returns the count. Opens its own IMMEDIATE txn — call OUTSIDE any write txn.
+    returns the count. Opens its own IMMEDIATE txn - call OUTSIDE any write txn.
 
     ``blocked`` is skipped when sticky (explicit ``kanban_block``) or when
     ``consecutive_failures`` reached the limit (else the breaker could never
     trip). Limit order matches ``_record_task_failure``: ``max_retries`` >
     ``failure_limit`` > ``DEFAULT_FAILURE_LIMIT``.
 
-    1. The most recent block event was a worker-initiated ``kanban_block`` — those stay blocked until an
+    1. The most recent block event was a worker-initiated ``kanban_block`` - those stay blocked until an
     explicit ``kanban_unblock`` (#28712).
     """
     if failure_limit is None:
@@ -2196,7 +2196,7 @@ def _retry_status_for_run(
     conn: sqlite3.Connection, task_id: str, run_id: Optional[int] = None,
 ) -> str:
     """``review`` when the run's ``claimed`` event says ``source_status=review``,
-    else ``ready`` — one place, so crash/timeout/reclaim can't silently turn a
+    else ``ready`` - one place, so crash/timeout/reclaim can't silently turn a
     reviewer run into an implementation run."""
     if run_id is None:
         run_id = _current_run_id(conn, task_id)
@@ -2221,7 +2221,7 @@ def goal_run_status(
     conn: sqlite3.Connection, task_id: str, expected_run_id: Optional[int] = None,
 ) -> Optional[str]:
     """Lifecycle status as seen by ONE run: terminal handoffs bind to that run,
-    any other ownership loss is ``superseded`` — otherwise an old goal loop
+    any other ownership loss is ``superseded`` - otherwise an old goal loop
     would read the successor's live ``running`` and mutate it."""
     task = get_task(conn, task_id)
     if task is None:
@@ -2286,7 +2286,7 @@ def release_stale_claims(
 
     A host-local worker that is still alive gets its claim *extended* instead
     (a slow model can sit longer than the TTL inside one tool-free call, so no
-    heartbeat) — unless ``last_heartbeat_at`` is older than
+    heartbeat) - unless ``last_heartbeat_at`` is older than
     ``DEFAULT_CLAIM_HEARTBEAT_MAX_STALE_SECONDS`` (wedged; ``_touch_activity``
     keeps any genuinely active worker fresh). Safe to call often.
 
@@ -2295,7 +2295,7 @@ def release_stale_claims(
     no tool calls means no ``kanban_heartbeat``, even though the subprocess is healthy.
     Backstop (#29747 gap 3): if the worker's PID is still alive but its ``last_heartbeat_at`` is stale by
     more than ``DEFAULT_CLAIM_HEARTBEAT_MAX_STALE_SECONDS`` (1h), the worker has been making no observable
-    progress and we reclaim anyway — even if ``_pid_alive`` is still true. This catches the
+    progress and we reclaim anyway - even if ``_pid_alive`` is still true. This catches the
     wedged-in-a-logic-loop case where the process is technically running but accomplishing nothing.
     ``_touch_activity`` (run_agent.py) bridges chunk-level liveness into ``last_heartbeat_at`` via #31752,
     so any genuinely active worker keeps its heartbeat fresh as a side effect of normal API traffic.
@@ -2319,7 +2319,7 @@ def release_stale_claims(
         host_local = (row["claim_lock"] or "").startswith(host_prefix)
         hb = _to_epoch(row["last_heartbeat_at"])
         # Backstop: a heartbeat older than the max-stale threshold means no
-        # observable progress — reclaim even if the PID is alive (logic loop).
+        # observable progress - reclaim even if the PID is alive (logic loop).
         heartbeat_stale = hb is not None and (now - hb) > DEFAULT_CLAIM_HEARTBEAT_MAX_STALE_SECONDS
         started_at = _row_get(row, "worker_started_at")
         if (host_local and row["worker_pid"] and _worker_alive(row["worker_pid"], started_at)
@@ -2442,7 +2442,7 @@ def reclaim_task(
     if not row:
         return False
     if row["status"] != "running" and row["claim_lock"] is None:
-        # Nothing to reclaim — already ready / blocked / done.
+        # Nothing to reclaim - already ready / blocked / done.
         return False
     prev_lock = row["claim_lock"]
     termination = _terminate_reclaimed_worker(
@@ -2472,7 +2472,7 @@ def reassign_task(
     reason: Optional[str] = None,
 ) -> bool:
     """Reassign (None unassigns); a running task is refused unless
-    ``reclaim_first`` releases its claim — the "this profile's model is broken" path."""
+    ``reclaim_first`` releases its claim - the "this profile's model is broken" path."""
     if reclaim_first:
         # Safe to call even if nothing to reclaim.
         reclaim_task(conn, task_id, reason=reason or "reassign")
@@ -2498,7 +2498,7 @@ def _verify_created_cards(
 
     row = conn.execute("SELECT assignee FROM tasks WHERE id = ?", (completing_task_id,)).fetchone()
     if row is None:
-        # Completing task not found — nothing resolves.
+        # Completing task not found - nothing resolves.
         return [], ordered
     completing_assignee = row["assignee"]
 
@@ -2607,11 +2607,11 @@ def complete_task(
     ``ready`` is accepted for manual CLI completion, ``review`` for human
     approval. A ``running`` task under a live claim is only completed with
     proof of ownership (``expected_run_id``) or ``force=True`` (explicit
-    operator override) — otherwise :class:`LiveClaimError`, the same fence
+    operator override) - otherwise :class:`LiveClaimError`, the same fence
     :func:`request_review` applies. With no active run the handoff fields survive via
     :func:`_synthesize_ended_run`. ``summary`` (defaults to ``result``) and
     ``metadata`` land on the closing run for :func:`build_worker_context`.
-    ``created_cards`` are verified first — a phantom id raises
+    ``created_cards`` are verified first - a phantom id raises
     :class:`HallucinatedCardsError` after an auditable event; afterwards the
     prose is scanned for unresolvable ``t_<hex>`` refs (advisory event only).
     Completions from non-review statuses need evidence: a stripped ``result``
@@ -2804,7 +2804,7 @@ def _completed_event_payload(
     # Mirror CLI's _show_voice_status: include STT/TTS provider availability so the user can tell at a
     # glance *why* voice mode isn't working ("STT provider: MISSING ..." is the common case). ``record_key``
     # mirrors the configured ``voice.record_key`` so the TUI can both bind it (frontend
-    # ``isVoiceToggleKey``) and display it in /voice status — previously the TUI hardcoded Ctrl+B and
+    # ``isVoiceToggleKey``) and display it in /voice status - previously the TUI hardcoded Ctrl+B and
     # ignored the config (#18994).
     payload: dict = {
         "result_len": len(result) if result else 0,
@@ -3508,7 +3508,7 @@ def _reclaim_dangling_run(
 
 
 def _landing_status_after_parents(conn: sqlite3.Connection, task_id: str) -> str:
-    """``ready`` if every parent is terminal else ``todo`` — the re-gate shared by
+    """``ready`` if every parent is terminal else ``todo`` - the re-gate shared by
     unblock/reopen so neither can spawn a child whose upstream is unfinished."""
     return "ready" if _parents_satisfied(conn, task_id) else "todo"
 
@@ -3537,7 +3537,7 @@ def unblock_task(conn: sqlite3.Connection, task_id: str) -> bool:
         # ``block_kind``/``block_recurrences`` deliberately survive the unblock:
         # resetting them is the amnesia that let cron-unblock <-> re-block loop
         # unbounded; only complete_task clears them. ``consecutive_failures``
-        # (the dispatcher's spawn/crash counter) IS reset — a deliberate unblock
+        # (the dispatcher's spawn/crash counter) IS reset - a deliberate unblock
         # is a fresh start for the retry budget.
         cur = conn.execute(
             "UPDATE tasks SET status = ?, current_run_id = NULL, "
@@ -3605,7 +3605,7 @@ def invalidate_descendants_for_parent_reopen(
     ``descendant_invalidated`` event, the legacy ``status`` event the live feed
     renders, and a comment naming the ancestor. Running descendants are closed
     ``reclaimed`` and their workers killed strictly post-commit (audit trail
-    before death) — when composed, the CALLER must drain ``terminations``
+    before death) - when composed, the CALLER must drain ``terminations``
     after its own commit. ``consecutive_failures`` resets (deliberate operator
     action), the opposite of :func:`reopen_review_task`.
 
@@ -3648,7 +3648,7 @@ def invalidate_descendants_for_parent_reopen(
                     conn, row["id"], outcome="reclaimed", status="todo",
                     summary=f"ancestor {task_id} reopened",
                 )
-            # consecutive_failures = 0: deliberate operator reset — see
+            # consecutive_failures = 0: deliberate operator reset - see
             # docstring for why this diverges from reopen_review_task.
             conn.execute(
                 "UPDATE tasks SET status = 'todo', completed_at = NULL, "
@@ -3732,7 +3732,7 @@ def specify_triage_task(
             # Not add_comment (own txn + 'commented' event); 'specified' below records it.
             _insert_comment(
                 conn, task_id, author.strip(),
-                "Specified — updated " + ", ".join(changed_fields) + " and promoted to todo.",
+                "Specified - updated " + ", ".join(changed_fields) + " and promoted to todo.",
                 int(time.time()),
             )
         _append_event(
@@ -3749,11 +3749,11 @@ def archive_task(conn: sqlite3.Connection, task_id: str, *, signal_fn=None) -> b
     """Archive a task; a *running* task's host-local worker is terminated.
 
     Clearing ``worker_pid`` in the DB alone left the OS process running past its
-    own archive — it kept executing (and pushing work) against a task nothing
+    own archive - it kept executing (and pushing work) against a task nothing
     tracked anymore (#76196). Snapshot pid+claim inside the archive txn so the
     kill is contingent on THIS caller winning the archive transition (a losing
     concurrent archiver must never signal the pid); the kill itself runs after
-    commit — ``_poll_worker_exit`` can wait ~5 s and must not hold the write
+    commit - ``_poll_worker_exit`` can wait ~5 s and must not hold the write
     lock. Post-release kill is safe here because ``archived`` is terminal: no
     dispatcher can spawn a duplicate worker off the released claim. The
     termination outcome lands as its own ``archive_worker_termination`` event so
@@ -3957,7 +3957,7 @@ def _retention_seconds(older_than_seconds: int) -> int:
     """Normalise a gc retention window, rejecting negatives.
 
     Shared by both gc sweeps: a negative window puts the cutoff in the future,
-    so "older than cutoff" would match every row / file instead of none —
+    so "older than cutoff" would match every row / file instead of none -
     refuse before any sweep runs.
     """
     older_than_seconds = int(older_than_seconds)
@@ -4029,6 +4029,53 @@ def read_worker_log(
         return None
 
 
+def read_worker_log_since(
+    task_id: str, *, offset: int = 0, tail_bytes: Optional[int] = None, board: Optional[str] = None,
+) -> dict:
+    """Incremental worker-log read: bytes from ``offset`` to EOF.
+
+    The live drawer keeps the byte offset of what it already rendered and asks
+    for the delta, so a running worker's log streams instead of re-sending the
+    whole tail every poll. ``reset`` means the reader must replace (not append):
+    the file rotated, shrank, or the ``tail_bytes`` window moved past the
+    offset. ``from_offset``/``next_offset`` are the byte range actually served.
+    """
+    path = worker_log_path(task_id, board=board)
+    if not path.exists():
+        return {"task_id": task_id, "path": str(path), "exists": False, "content": "",
+                "size_bytes": 0, "from_offset": 0, "next_offset": 0, "reset": False, "mtime": None}
+    try:
+        stat = path.stat()
+        size = stat.st_size
+        start = max(0, int(offset or 0))
+        reset = False
+        if start > size:
+            start = 0
+            reset = True
+        with open(path, "rb") as f:
+            f.seek(start)
+            data = f.read()
+        if tail_bytes and len(data) > tail_bytes:
+            data = data[-tail_bytes:]
+            start = size - len(data)
+            reset = True
+        return {
+            "task_id": task_id,
+            "path": str(path),
+            "exists": True,
+            "content": data.decode("utf-8", errors="replace"),
+            "size_bytes": size,
+            "from_offset": start,
+            "next_offset": size,
+            "reset": reset,
+            "mtime": stat.st_mtime,
+        }
+    except OSError:
+        return {"task_id": task_id, "path": str(path), "exists": False, "content": "",
+                "size_bytes": 0, "from_offset": 0, "next_offset": 0, "reset": False, "mtime": None}
+
+
+
 # --- Assignee enumeration (known profiles + per-profile board stats) ---
 
 def list_profiles_on_disk() -> list[str]:
@@ -4046,7 +4093,7 @@ def list_profiles_on_disk() -> list[str]:
         names.add("default")
     if profiles_dir.is_dir():
         try:
-            names.update(e.name for e in profiles_dir.iterdir() if e.is_dir() and (e / "config.yaml").is_file())  # config-reader: ok — profile directory discovery marker
+            names.update(e.name for e in profiles_dir.iterdir() if e.is_dir() and (e / "config.yaml").is_file())  # config-reader: ok - profile directory discovery marker
         except OSError:
             pass
     return sorted(names)
