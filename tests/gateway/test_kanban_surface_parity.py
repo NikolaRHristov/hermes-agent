@@ -115,7 +115,7 @@ def _worker_kwargs(policy, tmp_path, monkeypatch):
     monkeypatch.setattr('agent.runtime_session_store.WorkerRPC', lambda _home: lambda *_a, **_k: {'owner_epoch': 1})
     monkeypatch.setattr('agent.runtime_session_store.RuntimeSessionStore', Store)
     monkeypatch.setattr('gateway.session_kanban.bind_worker_context', lambda _frame: None)
-    monkeypatch.setattr('tools.process_registry.process_registry.recover_from_checkpoint', lambda: None)
+    monkeypatch.setattr('terminal_backends.process_registry.process_registry.recover_from_checkpoint', lambda: None)
     monkeypatch.setattr('run_agent.AIAgent', Agent)
     monkeypatch.setattr('agent.title_generator.wait_for_title_upgrades', lambda: None)
     worker.execute(frame, SimpleNamespace(send=lambda _kind, **_payload: None))
