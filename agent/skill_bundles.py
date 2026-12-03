@@ -153,7 +153,8 @@ def build_bundle_invocation_message(
     loaded_names, missing, disabled, skill_blocks = _load_skill_blocks(
         [(skill_id or "").strip() for skill_id in info["skills"]],
         lambda identifier: _load_skill_payload(identifier, task_id=task_id),
-        lambda _name: f'[Loaded as part of the "{bundle_name}" skill bundle.]',
+        # bundles render bodies (never a map), so the effective format is unused
+        lambda _name, _effective=None: f'[Loaded as part of the "{bundle_name}" skill bundle.]',
         task_id,
         disabled_names=_disabled_skill_names(platform),
     )

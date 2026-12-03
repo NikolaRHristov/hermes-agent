@@ -12,6 +12,7 @@ from typing import Any, Dict, Mapping, Optional
 from hermes_constants import display_hermes_home
 from agent.prompt_cache_boundary import register_stable_prefix
 from agent.skill_preprocessing import load_skills_config as _load_skills_config, preprocess_skill_content
+from agent.skill_toc import render_skill_toc, toc_available, toc_format
 from agent.skill_utils import AMBIGUOUS_SKILL_PREFIX
 from session_rules.turns import (
     _AUTO_LOAD_HEADER_RE,
@@ -319,19 +320,41 @@ def _build_skill_message(
 
 
 def _render_skill_block(
-    loaded: tuple[dict[str, Any], Path | None, str], activation_note: str, task_id: str | None, **message_kwargs: str,
+    loaded: tuple[dict[str, Any], Path | None, str], activation_note: str, task_id: str | None,
+    render_format: str = "full", **message_kwargs: str,
 ) -> str:
-    """Bump Curator usage tracking (never fatal) and build the message block for one loaded skill."""
+    """Bump Curator usage tracking (never fatal) and build the message block for one loaded skill.
+
+    ``render_format="toc"`` swaps the body for a navigable map (see
+    ``agent.skill_toc``) and falls back to the body when no map is worth
+    drawing, so a two-line preference skill still arrives whole.
+    """
     loaded_skill, skill_dir, skill_name = loaded
     try:
-        # Track active usage for Curator lifecycle management (#17782)
-        # Track active usage for Curator lifecycle management (#17782)
         # Track active usage for Curator lifecycle management (#17782)
         from tools.skill_usage import bump_use
         bump_use(skill_name, task_id=task_id)
     except Exception:
         pass
+    if render_format == "toc" and toc_available(str(loaded_skill.get("content") or "")):
+        return _build_skill_toc_message(loaded_skill, skill_dir, activation_note)
     return _build_skill_message(loaded_skill, skill_dir, activation_note, session_id=task_id, **message_kwargs)
+
+
+def _build_skill_toc_message(
+    loaded_skill: dict[str, Any], skill_dir: Path | None, activation_note: str,
+) -> str:
+    """Map-only preload: headings + supporting-file paths + retrieval instructions."""
+    parts: list[str] = []
+    _inject_skill_config(loaded_skill, parts)
+    setup_note = _setup_note(loaded_skill)
+    if setup_note:
+        parts.append(f"[Skill setup note: {setup_note}]")
+    supporting = _supporting_files(loaded_skill, skill_dir)
+    if supporting:
+        parts.append("[This skill has supporting files (paths relative to the skill directory):]")
+        parts += [f"- {sf}" for sf in supporting]
+    return render_skill_toc(loaded_skill, skill_dir, activation_note, extra_parts=parts)
 
 
 def _scaffold_header(
@@ -797,7 +820,8 @@ def build_stacked_skill_invocation_message(
     loaded_names, missing, _disabled, skill_blocks = _load_skill_blocks(
         keys,
         lambda cmd_key: _load_skill_payload(commands[cmd_key].get("skill_identifier") or commands[cmd_key]["skill_dir"], task_id=task_id) if cmd_key in commands else None,
-        lambda name: f'[Loaded as part of the stacked skill invocation "{name}".]',  # bundle block marker
+        # bundle block marker; slash bundles always render the body, so the format is unused
+        lambda name, _effective=None: f'[Loaded as part of the stacked skill invocation "{name}".]',
         task_id, missing_label=lambda k: k.lstrip("/"),
     )
     if not skill_blocks:
@@ -819,10 +843,12 @@ def _disabled_skill_names(platform: str | None = None) -> set:
 def _load_skill_blocks(
     identifiers: list[str], load, activation_note, task_id: str | None, *,
     missing_label=lambda ident: ident, disabled_names: set | None = None, disabled_as_missing: bool = False,
-    already_loaded: set | None = None,
+    already_loaded: set | None = None, render_format: str = "full",
 ) -> tuple[list[str], list[str], list[str], list[str]]:
     """Load each distinct identifier via *load* and render its block; returns
-    ``(loaded_names, missing, disabled, blocks)``. With *disabled_names*, members
+    ``(loaded_names, missing, disabled, blocks)``. *activation_note* is called as
+    ``activation_note(name, effective_format)`` where the format may be demoted
+    to ``full`` for a skill too small or too flat to map. With *disabled_names*, members
     whose canonical (LOADED — identifiers may be paths) name or identifier is
     disabled go to ``disabled`` (or ``missing`` when *disabled_as_missing*).
     Canonical names in *already_loaded* (e.g. skills.auto_load) count as resolved
@@ -851,7 +877,13 @@ def _load_skill_blocks(
         if already_loaded and skill_name in already_loaded:
             loaded_names.append(skill_name)
             continue
-        blocks.append(_render_skill_block(loaded, activation_note(skill_name), task_id))
+        # A skill too small (or too flat) to map renders its body, so the
+        # activation note has to say "body", not "table of contents".
+        effective = render_format
+        if effective == "toc" and not toc_available(str(loaded[0].get("content") or "")):
+            effective = "full"
+        blocks.append(_render_skill_block(loaded, activation_note(skill_name, effective), task_id,
+                                          render_format=effective))
         loaded_names.append(skill_name)
     return loaded_names, missing, disabled, blocks
 
@@ -872,14 +904,24 @@ def build_preloaded_skills_prompt(
     """
     if _skills_off():
         return "", [], list(skill_identifiers)
+    render_format = toc_format(_load_skills_config())
+
+    def _activation_note(name: str, effective: str) -> str:
+        if effective == "toc":
+            return (f'[IMPORTANT: The "{name}" skill is attached as a TABLE OF CONTENTS, not its body. '
+                    "Its instructions are active guidance for this session: read the section you are "
+                    "about to act on before acting.]")
+        return (f'[IMPORTANT: The user launched this CLI session with the "{name}" skill '
+                "preloaded. Treat its instructions as active guidance for the duration of this "
+                "session unless the user overrides them.]")
+
     loaded_names, missing, _disabled, prompt_parts = _load_skill_blocks(
         [(raw or "").strip() for raw in skill_identifiers],
         lambda identifier: _load_skill_payload(identifier, task_id=task_id),
-        lambda name: (f'[IMPORTANT: The user launched this CLI session with the "{name}" skill '
-                      "preloaded. Treat its instructions as active guidance for the duration of this "
-                      "session unless the user overrides them.]"),
+        _activation_note,
         task_id, missing_label=_missing_skill_label, disabled_names=_disabled_skill_names(),
         disabled_as_missing=True, already_loaded=excluded_loaded_names,
+        render_format=render_format,
     )
     return "\n\n".join(prompt_parts), loaded_names, missing
 
@@ -920,13 +962,23 @@ def build_auto_load_prompt(
         auto_skills = resolve_auto_load_skills(user_config)
         if not auto_skills:
             return "", [], []
+        render_format = toc_format(_load_skills_config())
+
+        def _activation_note(name: str, effective: str) -> str:
+            if effective == "toc":
+                return (f'[IMPORTANT: The "{name}" skill is auto-loaded via config (skills.auto_load) as a '
+                        "TABLE OF CONTENTS, not its body. Its instructions are active guidance for this "
+                        "session: read the section you are about to act on before acting.]")
+            return (f'[IMPORTANT: The "{name}" skill is auto-loaded via config (skills.auto_load). '
+                    "Treat its instructions as active guidance for the duration of this session unless "
+                    "the user overrides them.]")
+
         loaded_names, missing, _disabled, prompt_parts = _load_skill_blocks(
             auto_skills,
             lambda identifier: _load_skill_payload(identifier, task_id=task_id),
-            lambda name: (f'[IMPORTANT: The "{name}" skill is auto-loaded via config (skills.auto_load). '
-                          "Treat its instructions as active guidance for the duration of this session unless "
-                          "the user overrides them.]"),
+            _activation_note,
             task_id, disabled_names=_disabled_skill_names(), disabled_as_missing=True,
+            render_format=render_format,
         )
         return "\n\n".join(prompt_parts), loaded_names, missing
     finally:
