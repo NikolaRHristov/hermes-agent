@@ -128,6 +128,11 @@ export interface KanbanBoard {
   assignees: string[]
   latest_event_id: number
   now: number
+  /** Kanban-scoped dispatch pause (distinct from the global `hermes pause`).
+   *  True while the dispatcher is held: no spawn, no auto-decompose. */
+  paused?: boolean
+  pause_reason?: null | string
+  paused_at?: null | string
 }
 
 /** A structured recovery action attached to a diagnostic. */

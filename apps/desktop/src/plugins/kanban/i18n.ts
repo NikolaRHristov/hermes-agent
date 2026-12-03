@@ -173,6 +173,12 @@ type KanbanMessages = {
   noUsage: string
   followLive: string
   paused: string
+  /** Kanban-scoped dispatch pause (the board header's control). */
+  pauseDispatch: string
+  resumeDispatch: string
+  pauseDispatchTip: string
+  resumeDispatchTip: string
+  pausedBanner: string
   attachments: (n: number) => string
   noAttachments: string
   uploadAttachment: string
@@ -427,6 +433,11 @@ export const en: KanbanMessages = {
   noUsage: 'No session usage recorded yet.',
   followLive: 'Follow live',
   paused: 'Paused',
+  pauseDispatch: 'Pause dispatch',
+  resumeDispatch: 'Resume dispatch',
+  pauseDispatchTip: 'Stop new kanban work. Running workers finish; the ready queue waits until you resume.',
+  resumeDispatchTip: 'Resume on the next dispatcher tick — ready cards start again.',
+  pausedBanner: 'Dispatch paused — new cards wait; running workers finish.',
   attachments: n => `Attachments · ${n}`,
   noAttachments: 'No attachments yet.',
   uploadAttachment: 'Upload attachment',
@@ -672,6 +683,11 @@ const ja: KanbanMessages = {
   noUsage: 'セッション使用量はまだ記録されていません。',
   followLive: 'ライブに追従',
   paused: '一時停止',
+  pauseDispatch: 'ディスパッチを一時停止',
+  resumeDispatch: 'ディスパッチを再開',
+  pauseDispatchTip: '新しいカンバン作業を停止します。実行中のワーカーは完了し、レディキューは再開まで待機します。',
+  resumeDispatchTip: '次のディスパッチャティックで再開します — レディカードが再び開始されます。',
+  pausedBanner: 'ディスパッチは一時停止中 — 新しいカードは待機し、実行中のワーカーは完了します。',
   attachments: n => `添付・${n}`,
   noAttachments: 'まだ添付はありません。',
   uploadAttachment: '添付をアップロード',
@@ -915,6 +931,11 @@ const zh: KanbanMessages = {
   noUsage: '尚未记录会话用量。',
   followLive: '跟随实时',
   paused: '已暂停',
+  pauseDispatch: '暂停调度',
+  resumeDispatch: '恢复调度',
+  pauseDispatchTip: '停止新的看板工作。运行中的工作单元会完成；就绪队列会等到你恢复。',
+  resumeDispatchTip: '在下一个调度周期恢复 — 就绪卡片将重新开始。',
+  pausedBanner: '调度已暂停 — 新卡片等待，运行中的工作单元会完成。',
   attachments: n => `附件・${n}`,
   noAttachments: '暂无附件。',
   uploadAttachment: '上传附件',
@@ -1157,6 +1178,11 @@ const zhHant: KanbanMessages = {
   noUsage: '尚未記錄工作階段用量。',
   followLive: '跟隨即時',
   paused: '已暫停',
+  pauseDispatch: '暫停調度',
+  resumeDispatch: '恢復調度',
+  pauseDispatchTip: '停止新的看板工作。執行中的工作單元會完成；就緒佇列會等到你恢復。',
+  resumeDispatchTip: '在下一個調度週期恢復 — 就緒卡片將重新開始。',
+  pausedBanner: '調度已暫停 — 新卡片等待，執行中的工作單元會完成。',
   attachments: n => `附件・${n}`,
   noAttachments: '尚無附件。',
   uploadAttachment: '上傳附件',
