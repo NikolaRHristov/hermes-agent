@@ -182,6 +182,46 @@ Level 2: skill_view(name, path)  → Specific reference file       (varies)
 
 The agent only loads the full skill content when it actually needs it.
 
+### Preloaded skills arrive as a map (`skills.preload_format`)
+
+A skill named by `hermes -s <skill>`, a kanban card's `skills` column, or
+`skills.auto_load` is *preloaded*: it rides in the system prompt instead of
+waiting for a `skill_view` call. Preloading is a pin, not a read, so by default
+it now sends a **table of contents** instead of the body:
+
+```
+[IMPORTANT: The "rust-semantic-migration" skill is attached as a TABLE OF CONTENTS,
+ not its body. Its instructions are active guidance for this session: read the
+ section you are about to act on before acting.]
+
+Skill: rust-semantic-migration - Use when planning or executing a behavior-preserving...
+File: /repo/.hermes/skills/engineering/rust-semantic-migration/SKILL.md (549 lines, 34437 bytes)
+
+Sections (line range, then the heading):
+  12-28   ## When to Use
+  30-64   ## Procedure
+  ...
+
+How to use this map:
+- Read one section: read_file(".../SKILL.md", offset=30, limit=35)
+- Read the whole skill: skill_view(name="rust-semantic-migration")
+- Read a supporting file: skill_view(name="rust-semantic-migration", file_path="references/...")
+- The map is not the rules. A section you have not read is a section you do not know.
+```
+
+The line ranges are the same 1-based numbering `read_file` uses, so one
+`read_file(offset, limit)` opens exactly the section the map named, and the
+whole body is still one `skill_view` away. This is what makes a wide pin cheap:
+a six-skill bundle costs a page of headings instead of ~31k tokens of prose in
+every session that carries it.
+
+Two skills are exempt, because a map larger than the body is not a map: a
+`SKILL.md` under ~1.2 KB, and one with fewer than two headings, arrive in full.
+`/skill-name` slash invocation is unaffected - an explicit invocation still
+inlines the body.
+
+Set `skills.preload_format: full` to restore body injection everywhere.
+
 ### Skills added during a conversation
 
 The list of skills the agent picks from is part of the conversation's system prompt, which stays
