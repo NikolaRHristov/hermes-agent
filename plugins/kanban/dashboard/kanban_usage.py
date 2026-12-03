@@ -216,12 +216,12 @@ def compact_usage(usage: Optional[dict]) -> Optional[dict]:
     }
 
 
-def run_usage(conn: sqlite3.Connection, task_id: str, run) -> Optional[dict]:
+def run_usage(conn: sqlite3.Connection, task_id: str, run, *, tools: bool = True) -> Optional[dict]:
     """Session usage for one ``task_runs`` row, joined through its admission."""
     ref = session_ref(conn, task_id, run.id)
     if ref is None:
         return None
-    return session_usage(ref["session_id"], db_path=ref.get("db"), profile=run.profile)
+    return session_usage(ref["session_id"], db_path=ref.get("db"), profile=run.profile, tools=tools)
 
 
 def task_usage(conn: sqlite3.Connection, task) -> dict:
@@ -235,7 +235,9 @@ def task_usage(conn: sqlite3.Connection, task) -> dict:
     }
     live: Optional[dict] = None
     for run in runs:
-        usage = run_usage(conn, task.id, run)
+        # The per-tool histogram is only worth scanning for the newest attempt;
+        # older runs contribute counters, not tool names.
+        usage = run_usage(conn, task.id, run, tools=run.id == task.current_run_id)
         runs_out.append({
             "run_id": run.id,
             "profile": run.profile,

@@ -158,6 +158,21 @@ type KanbanMessages = {
   runs: (n: number) => string
   workerLog: string
   workerLogTail: string
+  /** Live telemetry (tokens, calls, activity stream) for a running worker. */
+  live: string
+  liveNow: string
+  usage: string
+  tokens: string
+  tokensIn: string
+  tokensOut: string
+  tokensCached: string
+  toolCalls: string
+  apiCalls: string
+  messages: string
+  estCost: string
+  noUsage: string
+  followLive: string
+  paused: string
   attachments: (n: number) => string
   noAttachments: string
   uploadAttachment: string
@@ -398,6 +413,20 @@ export const en: KanbanMessages = {
   runs: n => `Runs · ${n}`,
   workerLog: 'Worker log',
   workerLogTail: 'Worker log · tail',
+  live: 'Live',
+  liveNow: 'Live now',
+  usage: 'Usage',
+  tokens: 'Tokens',
+  tokensIn: 'in',
+  tokensOut: 'out',
+  tokensCached: 'cached',
+  toolCalls: 'tool calls',
+  apiCalls: 'API calls',
+  messages: 'messages',
+  estCost: 'Est. cost',
+  noUsage: 'No session usage recorded yet.',
+  followLive: 'Follow live',
+  paused: 'Paused',
   attachments: n => `Attachments · ${n}`,
   noAttachments: 'No attachments yet.',
   uploadAttachment: 'Upload attachment',
@@ -629,6 +658,20 @@ const ja: KanbanMessages = {
   runs: n => `実行・${n}`,
   workerLog: 'ワーカーログ',
   workerLogTail: 'ワーカーログ・末尾',
+  live: 'ライブ',
+  liveNow: 'ライブ実行中',
+  usage: '使用量',
+  tokens: 'トークン',
+  tokensIn: '入力',
+  tokensOut: '出力',
+  tokensCached: 'キャッシュ',
+  toolCalls: 'ツール呼び出し',
+  apiCalls: 'API 呼び出し',
+  messages: 'メッセージ',
+  estCost: '推定コスト',
+  noUsage: 'セッション使用量はまだ記録されていません。',
+  followLive: 'ライブに追従',
+  paused: '一時停止',
   attachments: n => `添付・${n}`,
   noAttachments: 'まだ添付はありません。',
   uploadAttachment: '添付をアップロード',
@@ -858,6 +901,20 @@ const zh: KanbanMessages = {
   runs: n => `运行・${n}`,
   workerLog: '工作单元日志',
   workerLogTail: '工作单元日志・末尾',
+  live: '实时',
+  liveNow: '实时运行',
+  usage: '用量',
+  tokens: 'Token',
+  tokensIn: '输入',
+  tokensOut: '输出',
+  tokensCached: '缓存',
+  toolCalls: '工具调用',
+  apiCalls: 'API 调用',
+  messages: '消息',
+  estCost: '预估费用',
+  noUsage: '尚未记录会话用量。',
+  followLive: '跟随实时',
+  paused: '已暂停',
   attachments: n => `附件・${n}`,
   noAttachments: '暂无附件。',
   uploadAttachment: '上传附件',
@@ -1086,6 +1143,20 @@ const zhHant: KanbanMessages = {
   runs: n => `執行・${n}`,
   workerLog: '工作單元日誌',
   workerLogTail: '工作單元日誌・末尾',
+  live: '即時',
+  liveNow: '即時執行',
+  usage: '用量',
+  tokens: 'Token',
+  tokensIn: '輸入',
+  tokensOut: '輸出',
+  tokensCached: '快取',
+  toolCalls: '工具呼叫',
+  apiCalls: 'API 呼叫',
+  messages: '訊息',
+  estCost: '預估費用',
+  noUsage: '尚未記錄工作階段用量。',
+  followLive: '跟隨即時',
+  paused: '已暫停',
   attachments: n => `附件・${n}`,
   noAttachments: '尚無附件。',
   uploadAttachment: '上傳附件',

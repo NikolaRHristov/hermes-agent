@@ -206,6 +206,21 @@ function CardFooter({ arc, task }: { arc: ArcState | null; task: KanbanTask }) {
           <span className="shrink-0 cursor-help font-medium text-amber-500">{k.noHeartbeat}</span>
         </Tip>
       )}
+      {task.usage && (
+        // Live telemetry for the running card: the number moves with the
+        // worker (the board snapshot refreshes every few seconds).
+        <Tip
+          label={`${compactNumber(task.usage.input_tokens)} in · ${compactNumber(task.usage.output_tokens)} out · ${compactNumber(task.usage.cache_read_tokens)} cached · ${task.usage.tool_call_count} ${k.toolCalls} · ${task.usage.api_call_count} ${k.apiCalls}`}
+        >
+          <span
+            className="inline-flex shrink-0 cursor-help items-center gap-0.5 tabular-nums"
+            style={{ color: columnMeta('running').tone }}
+          >
+            <Codicon name="pulse" size="0.7rem" />
+            {compactNumber(task.usage.total_tokens)} {k.tokUnit}
+          </span>
+        </Tip>
+      )}
       {task.status === 'blocked' && task.block_kind && (
         // #124391: say WHY the card is blocked — the kind arrives on every
         // card payload; without it every blocked card reads identically.
