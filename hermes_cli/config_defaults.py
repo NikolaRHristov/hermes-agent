@@ -1408,6 +1408,14 @@ DEFAULT_CONFIG = {
         # Resolved once when the agent's prompt is first built; missing/disabled names warn and
         # skip; HERMES_IGNORE_RULES suppresses the list like the other auto-injected context.
         "auto_load": [],
+        # How a preloaded skill reaches the prompt (`--skills`, `skills.auto_load`):
+        # "toc" = name, description, every heading with its line span, the
+        # supporting-file paths, and the read_file/skill_view instructions that
+        # make the map usable - the body stays on disk and is read on demand.
+        # "full" = the whole SKILL.md inline (the previous behaviour).
+        # A skill under ~1.2 KB, or with fewer than two headings, always arrives
+        # in full: a map larger than the body is not a map.
+        "preload_format": "toc",
         # Substitute ${HERMES_SKILL_DIR} / ${HERMES_SESSION_ID} in SKILL.md content.
         "template_vars": True,
         # Pre-execute !`cmd` snippets in SKILL.md, inlining stdout (dates, git state...). Off:
