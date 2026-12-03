@@ -29,6 +29,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from hermes_cli import kanban_db
+from hermes_cli import kanban_pause as kp
 from hermes_cli import kanban_workflow
 from hermes_cli.web_read_coalescing import coalesced_read
 from hermes_cli import kanban_db_connect as kbc
@@ -350,9 +351,13 @@ def get_board(
         # lane immediately, matching the assignee picker at /assignees
         # which already uses this helper.
         assignees = [entry["name"] for entry in kanban_db.known_assignees(conn)]
+        pause = kp.pause_state()
         return {
             "columns": [{"name": name, "tasks": columns[name]} for name in columns], "tenants": tenants,
-            "assignees": assignees, "latest_event_id": int(latest_event_id), "now": int(time.time())}
+            "assignees": assignees, "latest_event_id": int(latest_event_id), "now": int(time.time()),
+            "paused": pause is not None,
+            "pause_reason": (pause or {}).get("reason"),
+            "paused_at": (pause or {}).get("paused_at")}
 
 
 _read_board = coalesced_read(get_board)
@@ -1266,6 +1271,35 @@ def get_task_log(task_id: str, tail: Optional[int] = Query(None, ge=1, le=2_000_
     return {
         "task_id": task_id, "path": str(log_path), "exists": content is not None,
         "size_bytes": size, "content": content or "", "truncated": bool(tail and size > tail)}
+
+
+@router.get("/pause")
+def get_pause() -> dict:
+    """Whether NEW kanban work is paused (running workers are never counted)."""
+    state = kp.pause_state()
+    return {"paused": state is not None, "reason": (state or {}).get("reason"),
+            "paused_at": (state or {}).get("paused_at")}
+
+
+class PauseBody(BaseModel):
+    paused: bool
+    reason: Optional[str] = None
+
+
+@router.post("/pause")
+def set_pause(payload: PauseBody) -> dict:
+    """Engage/lift the kanban-scoped pause (not the global `hermes pause`).
+
+    The dispatcher reads the same sentinel on its next tick: no spawn and no
+    auto-decompose while engaged; in-flight workers finish naturally.
+    """
+    if payload.paused:
+        kp.engage(payload.reason)
+    else:
+        kp.disengage()
+    state = kp.pause_state()
+    return {"paused": state is not None, "reason": (state or {}).get("reason"),
+            "paused_at": (state or {}).get("paused_at")}
 
 
 @router.post("/dispatch")

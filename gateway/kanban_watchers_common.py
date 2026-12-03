@@ -107,11 +107,21 @@ def _gc_retention_days() -> int:
 
 
 def _kanban_dispatch_allowed() -> bool:
-    """False while the global emergency stop (`hermes pause`) is engaged.
+    """False while the global emergency stop (`hermes pause`) or the kanban pause is engaged.
 
     Checked every tick before spawning, so a pause applies on the next tick;
-    in-flight workers are never touched. Fails open if estop is unimportable.
+    in-flight workers are never touched. Fails open if the helpers are
+    unimportable.
     """
+    try:
+        from hermes_cli import kanban_pause
+
+        if kanban_pause.is_paused():
+            kanban_pause.log_once(logger)
+
+            return False
+    except ImportError:
+        pass
     try:
         from agent.estop import check_paused
     except ImportError:

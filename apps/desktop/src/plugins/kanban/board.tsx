@@ -79,6 +79,7 @@ import {
   fetchProfiles,
   patchTask,
   profilesKey,
+  setPause,
   taskKey,
   useKanbanScope
 } from './api'
@@ -1231,6 +1232,12 @@ export function KanbanBoardPage() {
     }
   })
 
+  const pauseMut = useMutation({
+    mutationFn: (paused: boolean) => setPause(paused),
+    onError: err => host.notify({ kind: 'error', message: errText(err) }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: boardKeyPrefix(scope) })
+  })
+
   const deleteMut = useMutation({
     mutationFn: (id: string) => deleteTask(id),
     onMutate: async id => {
@@ -1366,6 +1373,21 @@ export function KanbanBoardPage() {
         )}
         <SearchField aria-label={k.filterCards} onChange={setSearch} placeholder={k.filterCards} value={search} />
         <div className="ml-auto flex items-center gap-1">
+          {board && (
+            <Tip label={board.paused ? k.resumeDispatchTip : k.pauseDispatchTip}>
+              <Button
+                aria-label={board.paused ? k.resumeDispatch : k.pauseDispatch}
+                className={cn(board.paused && 'text-amber-500')}
+                disabled={pauseMut.isPending}
+                onClick={() => pauseMut.mutate(!board.paused)}
+                size="sm"
+                variant={board.paused ? 'secondary' : 'outline'}
+              >
+                <Codicon name={board.paused ? 'debug-continue' : 'debug-pause'} size="0.8rem" />
+                {board.paused ? k.resumeDispatch : k.pauseDispatch}
+              </Button>
+            </Tip>
+          )}
           <Tip label={k.orchestrationSettings}>
             <Button
               aria-label={k.orchestrationSettings}
@@ -1385,6 +1407,13 @@ export function KanbanBoardPage() {
       </header>
 
       {settingsOpen && <OrchestrationPanel />}
+
+      {board?.paused && (
+        <div className="mx-4 mb-1 flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/[0.06] px-2.5 py-1.5 text-[0.6875rem] text-amber-500">
+          <Codicon name="debug-pause" size="0.75rem" />
+          <span>{k.pausedBanner}</span>
+        </div>
+      )}
 
       {board && <Intro />}
 

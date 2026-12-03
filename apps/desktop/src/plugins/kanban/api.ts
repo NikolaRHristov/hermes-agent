@@ -548,6 +548,14 @@ export const importBoard = (archive: string) =>
 
 export const nudgeDispatcher = () => call<{ spawned?: unknown[] }>(withBoard('/dispatch'), { method: 'POST', body: {} })
 
+/** Engage/lift the kanban-scoped dispatch pause. Global to the dispatcher
+ *  (every board), so no `?board` - the backend writes one sentinel. */
+export const setPause = (paused: boolean, reason?: string) =>
+  call<{ paused: boolean; reason?: null | string; paused_at?: null | string }>('/pause', {
+    method: 'POST',
+    body: { paused, ...(reason ? { reason } : {}) }
+  })
+
 export const saveOrchestration = (patch: Record<string, unknown>) =>
   call<OrchestrationSettings>('/orchestration', { method: 'PUT', body: patch })
 
