@@ -3,7 +3,7 @@
  *
  * A board is scoped to a workspace folder through `default_workdir` (mirrored
  * from its project's primary repo), so the switcher can show one group per
- * folder instead of making the operator rename every board to `Land: ...` by
+ * folder instead of making the operator rename every board to `Project: ...` by
  * hand. Within a group the newest work floats to the top: `last_activity_at`
  * (newest task/event, or the board's own file mtime) wins, and `created_at`
  * breaks ties for a board that has never been touched since it was made.

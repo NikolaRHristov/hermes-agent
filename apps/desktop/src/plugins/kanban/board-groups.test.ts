@@ -18,7 +18,7 @@ describe('groupBoardsByWorkspace', () => {
 
     expect(groups.map(g => g.label)).toEqual(['beta', 'alpha'])
     // Trailing slashes never split a folder into two groups.
-    expect(groups[1].boards.map(b => b.slug)).toEqual(['land-new', 'land-old'])
+    expect(groups[1].boards.map(b => b.slug)).toEqual(['alpha-new', 'alpha-old'])
     expect(groups[1].path).toBe('/Users/dev/alpha')
   })
 
