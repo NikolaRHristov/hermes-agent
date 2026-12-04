@@ -1113,12 +1113,13 @@ def clear_skills_system_prompt_cache(*, clear_snapshot: bool = False) -> None:
         logger.debug("Could not remove skills prompt snapshot: %s", e)
 
 
-def _build_skills_manifest(skills_dir: Path) -> dict[str, list[int]]:
-    """File-signature manifest of every SKILL.md, DESCRIPTION.md, and each skill's reference set.
+def _build_skills_manifest(skills_dir: Path, *, include_refs: bool = False) -> dict[str, list[int]]:
+    """File-signature manifest of every SKILL.md, DESCRIPTION.md, and (opt-in) each skill's refs.
 
     The reference signature is one digest per skill of its bundled ``*.md`` paths, not one entry per
-    file: the index prints those stems (``skills.index_detail: full``), so a card adding a reference
-    must invalidate the index, but 1,695 individual entries would bloat every cache key and snapshot.
+    file: the index prints those stems only under ``skills.index_detail: full``, so a card adding a
+    reference must invalidate the index - but 1,695 individual entries would bloat every cache key,
+    and the rglob that builds them is skipped entirely at the default detail level.
     """
     manifest: dict[str, list[int]] = {}
     skills_dir_str = str(skills_dir)
@@ -1134,7 +1135,7 @@ def _build_skills_manifest(skills_dir: Path) -> dict[str, list[int]]:
                     manifest[path[prefix_len:]] = list(file_cache_version(path, st, always_digest=True))
             except OSError:
                 pass
-        if has_skill_md:
+        if has_skill_md and include_refs:
             try:
                 refs = sorted(str(p.relative_to(root)) for p in Path(root).rglob("*.md") if p.name != "SKILL.md")
             except OSError:
@@ -1144,7 +1145,7 @@ def _build_skills_manifest(skills_dir: Path) -> dict[str, list[int]]:
     return manifest
 
 
-def _load_skills_snapshot(skills_dir: Path, manifest: Optional[dict] = None) -> Optional[dict]:
+def _load_skills_snapshot(skills_dir: Path, manifest: Optional[dict] = None, *, include_refs: bool = False) -> Optional[dict]:
     """The disk snapshot if it exists, is current-version, and its manifest still matches."""
     try:
         snapshot = json.loads(_skills_prompt_snapshot_path().read_text(encoding="utf-8-sig"))
@@ -1152,7 +1153,8 @@ def _load_skills_snapshot(skills_dir: Path, manifest: Optional[dict] = None) -> 
         return None
     if (isinstance(snapshot, dict) and snapshot.get("version") == _SKILLS_SNAPSHOT_VERSION
             and snapshot.get("desc_limit", SKILL_PROMPT_DESC_LIMIT) == get_skill_desc_limit()
-            and snapshot.get("manifest") == (manifest if manifest is not None else _build_skills_manifest(skills_dir))):
+            and snapshot.get("manifest") == (manifest if manifest is not None
+                                             else _build_skills_manifest(skills_dir, include_refs=include_refs))):
         return snapshot
     return None
 
@@ -1463,19 +1465,24 @@ def _build_skills_system_prompt_inner(
     # Skill files are part of the key: another process (a hub install in a second terminal, the curator
     # inside the gateway, a git pull of an external dir) never clears this process's LRU, so a key of
     # config alone served the pre-change index to every running session until restart (#92313).
-    manifest = _build_skills_manifest(skills_dir)
-    files = frozenset((rel, *sig) for rel, sig in manifest.items())
-    files |= {(str(d), rel, *sig) for _, d in extra_roots for rel, sig in _build_skills_manifest(d).items()}
     from agent.skill_utils import get_skill_index_detail, get_skill_index_tag_limit
+    detail = get_skill_index_detail()
+    # Reference stems are printed only at the `full` detail level, so the ref-set signature that
+    # keeps them honest is only worth its rglob when they are actually rendered.
+    include_refs = detail == "full"
+    manifest = _build_skills_manifest(skills_dir, include_refs=include_refs)
+    files = frozenset((rel, *sig) for rel, sig in manifest.items())
+    files |= {(str(d), rel, *sig) for _, d in extra_roots
+              for rel, sig in _build_skills_manifest(d, include_refs=include_refs).items()}
     cache_key = (
         str(skills_dir), tuple((t, str(d)) for t, d in extra_roots), files,
         tuple(sorted(str(t) for t in (available_tools or set()))),
         tuple(sorted(str(ts) for ts in (available_toolsets or set()))),
         _platform_hint, tuple(sorted(disabled)), tuple(sorted(compact_categories or ())),
         _oneshot_prompt_variant(), tuple(plugin_rows), get_skill_desc_limit(),
-        get_skill_index_detail(), get_skill_index_tag_limit(),
+        detail, get_skill_index_tag_limit(),
     )
-    snapshot = _load_skills_snapshot(skills_dir, manifest)
+    snapshot = _load_skills_snapshot(skills_dir, manifest, include_refs=include_refs)
     app_gated = snapshot is not None and any(
         entry.get("requires_apps") for entry in snapshot.get("skills", []) if isinstance(entry, dict)
     )
@@ -1532,7 +1539,7 @@ def _build_skills_system_prompt_inner(
         try:
             atomic_json_write(_skills_prompt_snapshot_path(), {
                 "version": _SKILLS_SNAPSHOT_VERSION, "desc_limit": get_skill_desc_limit(),
-                "manifest": _build_skills_manifest(skills_dir),
+                "manifest": _build_skills_manifest(skills_dir, include_refs=include_refs),
                 "skills": [entry for entry, _ in candidates],
             })
         except Exception as e:
