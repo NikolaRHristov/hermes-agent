@@ -1,13 +1,15 @@
 import { Button, Tip, useValue } from '@hermes/plugin-sdk'
-import { useRef, useState } from 'react'
 
-import { $boardSlug, $pinnedBoards, kanbanConnectionScope, movePinnedBoard } from './api'
+import { $boardSlug, $pinnedBoards } from './api'
+import { sortBoardsByRecency } from './board-groups'
 import type { BoardMeta } from './types'
 import { useKanban } from './ui'
 
-/** One-click tabs for pinned boards, beside the switcher. Drag or Alt+Left/Right
- *  reorders; selection only changes on click. Pins for boards that no longer
- *  exist stay stored but hidden, so a board that comes back keeps its slot. */
+/** One-click tabs for pinned boards, beside the switcher. The strip follows the
+ *  same rule as the switcher's list - newest activity first - so a pinned board
+ *  needs no manual maintenance; selection only changes on click. Pins for
+ *  boards that no longer exist stay stored but hidden, so a board that comes
+ *  back keeps its pin. */
 export function PinnedBoardTabs({
   boards,
   currentSlug,
@@ -19,63 +21,22 @@ export function PinnedBoardTabs({
 }) {
   const k = useKanban()
   const pinned = useValue($pinnedBoards)
-  // The connection a drag began on: a drop after a connection switch must not
-  // reorder the other gateway's pins.
-  const drag = useRef<{ scope: string; slug: string } | null>(null)
-  const [dropTarget, setDropTarget] = useState<string | null>(null)
-
-  const visible = pinned.flatMap(slug => boards.filter(meta => meta.slug === slug))
+  // `flatMap` keeps the pin order for boards with equal recency; the sort then
+  // lifts the ones with newer work to the front.
+  const visible = sortBoardsByRecency(pinned.flatMap(slug => boards.filter(meta => meta.slug === slug)))
 
   if (!visible.length) {
     return null
   }
 
-  const canDrop = () => drag.current?.scope === kanbanConnectionScope()
-
-  const endDrag = () => {
-    drag.current = null
-    setDropTarget(null)
-  }
-
   return (
     <div aria-label={k.pinnedBoards} className="flex min-w-0 items-center gap-1 overflow-x-auto" role="group">
-      {visible.map((board, index) => (
+      {visible.map(board => (
         <Tip key={board.slug} label={k.pinnedBoardsHint}>
           <Button
             aria-pressed={board.slug === currentSlug}
-            className="max-w-36 data-[drop-target=true]:bg-(--ui-control-active-background)"
-            data-drop-target={dropTarget === board.slug}
-            draggable
+            className="max-w-36"
             onClick={() => $boardSlug.set(board.slug === serverCurrent ? '' : board.slug)}
-            onDragEnd={endDrag}
-            onDragOver={event => {
-              if (canDrop()) {
-                event.preventDefault()
-                event.dataTransfer.dropEffect = 'move'
-                setDropTarget(board.slug)
-              }
-            }}
-            onDragStart={event => {
-              drag.current = { scope: kanbanConnectionScope(), slug: board.slug }
-              event.dataTransfer.effectAllowed = 'move'
-            }}
-            onDrop={event => {
-              if (canDrop() && drag.current) {
-                event.preventDefault()
-                movePinnedBoard(drag.current.slug, board.slug)
-              }
-
-              endDrag()
-            }}
-            onKeyDown={event => {
-              const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
-              const target = visible[index + step]
-
-              if (event.altKey && step && target) {
-                event.preventDefault()
-                movePinnedBoard(board.slug, target.slug)
-              }
-            }}
             size="xs"
             variant={board.slug === currentSlug ? 'secondary' : 'ghost'}
           >

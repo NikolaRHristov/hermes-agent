@@ -244,12 +244,20 @@ export interface BoardMeta {
   total?: number
   /** Board-level project directory new tasks inherit (empty = none). */
   default_workdir?: null | string
+  /** Resolved identity of `default_workdir` (symlinks collapsed) - the key the
+   *  switcher groups boards by, while the stored spelling is what it shows. */
+  workspace_group?: null | string
   /** Recommended workspace kind derived from default_workdir by the backend
    *  (`scratch` when unset, `worktree` in a git repo, else `dir`). */
   default_workspace_kind?: null | string
   /** First-class Project the board is scoped to (id) + resolved name. */
   project_id?: null | string
   project_name?: null | string
+  /** Creation stamp from board.json (seconds); null on legacy boards. */
+  created_at?: null | number
+  /** Newest task/event timestamp (falling back to the board's own file mtime) —
+   *  the recency key the switcher orders boards by. */
+  last_activity_at?: null | number
 }
 
 /** POST /boards/{slug}/export — the archive the backend wrote. */

@@ -16,7 +16,9 @@ import {
   DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   host,
@@ -50,6 +52,7 @@ import {
   updateBoard,
   useKanbanScope
 } from './api'
+import { groupBoardsByWorkspace } from './board-groups'
 import { PinnedBoardTabs } from './pinned-board-tabs'
 import { runExportBoardFlow, runImportBoardFlow } from './transfer'
 import type { BoardMeta } from './types'
@@ -343,6 +346,10 @@ export function BoardSwitcher() {
   const current = boards.boards.find(meta => meta.slug === currentSlug)
   const label = current?.name || current?.slug || k.board
   const isPinned = !!current && pinned.includes(current.slug)
+  // One group per workspace folder, newest work first inside each: a
+  // development board is found by the folder it belongs to, not by renaming
+  // it with a project prefix.
+  const groups = groupBoardsByWorkspace(boards.boards)
 
   return (
     <div className="flex min-w-0 max-w-full items-center gap-1">
@@ -365,18 +372,36 @@ export function BoardSwitcher() {
             </Button>
           </DropdownMenuTrigger>
         </Tip>
-        <DropdownMenuContent align="center">
-          {boards.boards.map(meta => (
-            <DropdownMenuItem
-              key={meta.slug}
-              onSelect={() => $boardSlug.set(meta.slug === boards.current ? '' : meta.slug)}
+        <DropdownMenuContent align="center" className="max-h-[min(70vh,34rem)] overflow-y-auto">
+          {groups.map((group, index) => (
+            <DropdownMenuGroup
+              aria-label={group.path || k.groupNoWorkspace}
+              data-workspace-group={group.key}
+              key={group.key || '__no_workspace__'}
             >
-              {meta.name || meta.slug}
-              {typeof meta.total === 'number' && (
-                <span className="text-[0.625rem] tabular-nums text-(--ui-text-quaternary)">{meta.total}</span>
-              )}
-              {meta.slug === currentSlug && <Codicon className="ml-auto" name="check" size="0.8rem" />}
-            </DropdownMenuItem>
+              {index > 0 && <DropdownMenuSeparator />}
+              <DropdownMenuLabel className="flex min-w-0 items-center gap-1.5">
+                <Codicon className="shrink-0" name={group.path ? 'folder' : 'circle-slash'} size="0.7rem" />
+                <span className="max-w-40 truncate">{group.path ? group.label : k.groupNoWorkspace}</span>
+                {group.path && (
+                  <span className="ml-auto max-w-56 truncate text-[0.625rem] font-normal text-(--ui-text-quaternary)">
+                    {group.path}
+                  </span>
+                )}
+              </DropdownMenuLabel>
+              {group.boards.map(meta => (
+                <DropdownMenuItem
+                  key={meta.slug}
+                  onSelect={() => $boardSlug.set(meta.slug === boards.current ? '' : meta.slug)}
+                >
+                  {meta.name || meta.slug}
+                  {typeof meta.total === 'number' && (
+                    <span className="text-[0.625rem] tabular-nums text-(--ui-text-quaternary)">{meta.total}</span>
+                  )}
+                  {meta.slug === currentSlug && <Codicon className="ml-auto" name="check" size="0.8rem" />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
           ))}
           <DropdownMenuSeparator />
           {current && (

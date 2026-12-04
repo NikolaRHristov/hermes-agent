@@ -55,7 +55,9 @@ let os: null | PluginOs = null
 /** Selected board slug ('' = the server's current board). Persisted. */
 export const $boardSlug = atom<string>('')
 
-/** Pinned board slugs, in tab order, for the active connection. Persisted. */
+/** Pinned board slugs for the active connection. Persisted; the tab strip
+ *  renders them newest-activity-first, so the stored order only decides
+ *  between boards with equal recency. */
 export const $pinnedBoards = atom<string[]>([])
 
 export function setBoardPinned(slug: string, pinned: boolean): void {
@@ -64,21 +66,6 @@ export function setBoardPinned(slug: string, pinned: boolean): void {
   if (current.includes(slug) !== pinned) {
     $pinnedBoards.set(pinned ? [...current, slug] : current.filter(item => item !== slug))
   }
-}
-
-/** Move `slug` into `target`'s position. */
-export function movePinnedBoard(slug: string, target: string): void {
-  const next = [...$pinnedBoards.get()]
-  const from = next.indexOf(slug)
-  const to = next.indexOf(target)
-
-  if (from < 0 || to < 0 || from === to) {
-    return
-  }
-
-  next.splice(from, 1)
-  next.splice(to, 0, slug)
-  $pinnedBoards.set(next)
 }
 
 /** Whether the "how this board works" intro was dismissed. Persisted. */

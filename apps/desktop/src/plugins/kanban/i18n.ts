@@ -191,6 +191,8 @@ type KanbanMessages = {
   working: string
   // board switcher
   board: string
+  /** Header of the switcher group that holds boards with no workspace folder. */
+  groupNoWorkspace: string
   newBoard: string
   /** Tooltip on the page-header trigger — names the ACTION, since the visible
    *  text is the board's own name and reads as a static label otherwise. */
@@ -449,12 +451,13 @@ export const en: KanbanMessages = {
   close: 'Close',
   working: 'working',
   board: 'Board',
+  groupNoWorkspace: 'No workspace',
   newBoard: 'New board',
   switchBoard: 'Switch board',
   pinBoard: 'Pin board',
   unpinBoard: 'Unpin board',
   pinnedBoards: 'Pinned boards',
-  pinnedBoardsHint: 'Drag to reorder, or press Alt + Left/Right',
+  pinnedBoardsHint: 'Newest activity first — pinned boards reorder themselves',
   newBoardDots: 'New board…',
   exportDots: 'Export…',
   importDots: 'Import…',
@@ -699,12 +702,13 @@ const ja: KanbanMessages = {
   close: '閉じる',
   working: '作業中',
   board: 'ボード',
+  groupNoWorkspace: 'ワークスペースなし',
   newBoard: '新しいボード',
   switchBoard: 'ボードを切り替え',
   pinBoard: 'ボードを固定',
   unpinBoard: 'ボードの固定を解除',
   pinnedBoards: '固定したボード',
-  pinnedBoardsHint: 'ドラッグ、または Alt + 左右キーで並べ替え',
+  pinnedBoardsHint: '新しい順 — 固定したボードは自動で並び替わります',
   newBoardDots: '新しいボード…',
   exportDots: 'エクスポート…',
   importDots: 'インポート…',
@@ -947,12 +951,13 @@ const zh: KanbanMessages = {
   close: '关闭',
   working: '进行中',
   board: '面板',
+  groupNoWorkspace: '无工作区',
   newBoard: '新建面板',
   switchBoard: '切换面板',
   pinBoard: '固定面板',
   unpinBoard: '取消固定面板',
   pinnedBoards: '已固定面板',
-  pinnedBoardsHint: '拖动或按 Alt + 左/右方向键重新排序',
+  pinnedBoardsHint: '按最新活动排序 — 固定面板会自动重排',
   newBoardDots: '新建面板…',
   exportDots: '导出…',
   importDots: '导入…',
@@ -1194,12 +1199,13 @@ const zhHant: KanbanMessages = {
   close: '關閉',
   working: '進行中',
   board: '面板',
+  groupNoWorkspace: '無工作區',
   newBoard: '新增面板',
   switchBoard: '切換面板',
   pinBoard: '釘選面板',
   unpinBoard: '取消釘選面板',
   pinnedBoards: '已釘選面板',
-  pinnedBoardsHint: '拖曳或按 Alt + 左/右方向鍵重新排序',
+  pinnedBoardsHint: '依最新活動排序 — 釘選面板會自動重排',
   newBoardDots: '新增面板…',
   exportDots: '匯出…',
   importDots: '匯入…',

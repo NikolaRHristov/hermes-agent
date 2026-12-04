@@ -1505,16 +1505,61 @@ def _projects_by_id() -> dict[str, Any]:
         return {}
 
 
-def _board_counts(slug: str) -> dict[str, int]:
-    """``{status: count}`` for a board; ``{}`` on a missing/empty DB."""
+def _board_stats(slug: str) -> tuple[dict[str, int], int]:
+    """``({status: count}, last_row_at)`` for a board; ``({}, 0)`` on a
+    missing/empty DB.
+
+    ``last_row_at`` is the newest ``tasks``/``task_events`` timestamp - the
+    board's own record of when work last touched it, which the switcher uses to
+    order boards newest-first.
+    """
     try:
         if not kanban_db.kanban_db_path(board=slug).exists():
-            return {}
+            return {}, 0
         with closing(kbc.connect(board=slug)) as conn:
             rows = conn.execute("SELECT status, COUNT(*) AS n FROM tasks GROUP BY status").fetchall()
-            return {r["status"]: int(r["n"]) for r in rows}
+            last = 0
+            for sql in ("SELECT MAX(created_at) FROM tasks", "SELECT MAX(created_at) FROM task_events"):
+                try:
+                    value = conn.execute(sql).fetchone()[0]
+                except sqlite3.Error:
+                    continue
+                if value:
+                    last = max(last, int(value))
+            return {r["status"]: int(r["n"]) for r in rows}, last
     except Exception:
-        return {}
+        return {}, 0
+
+
+def _workspace_group(workdir: Optional[str]) -> Optional[str]:
+    """Resolved identity of a board's workspace folder; the raw path when it
+    cannot be resolved (a stale or unreadable location still groups with
+    itself)."""
+    raw = str(workdir or "").strip()
+    if not raw:
+        return None
+    try:
+        return str(Path(raw).expanduser().resolve())
+    except (OSError, RuntimeError):
+        return raw
+
+
+def _board_touched_at(slug: str, created_at: Optional[int]) -> int:
+    """Newest filesystem touch of a board's own files, floored at its creation
+    stamp.
+
+    The fallback recency for a board whose DB holds no task rows yet: a rename
+    only rewrites ``board.json``, and a freshly imported board has a DB mtime
+    but no events.
+    """
+    last = int(created_at or 0)
+    db = kanban_db.kanban_db_path(board=slug)
+    for path in (db, Path(f"{db}-wal"), kanban_db.board_dir(slug) / "board.json"):
+        try:
+            last = max(last, int(path.stat().st_mtime))
+        except OSError:
+            continue
+    return last
 
 
 def _default_workspace_kind(board: dict[str, Any]) -> str:
@@ -1555,11 +1600,28 @@ def list_boards(include_archived: bool = Query(False)):
     proj_map = _projects_by_id()
     for b in boards:
         b["is_current"] = (b["slug"] == current)
-        b["counts"] = _board_counts(b["slug"])
+        counts, last_row_at = _board_stats(b["slug"])
+        b["counts"] = counts
         # Live cards only - archived tasks are hidden from every default board view,
         # so counting them in the switcher badge would visibly disagree.
-        b["total"] = sum(n for status, n in b["counts"].items() if status != "archived")
+        b["total"] = sum(n for status, n in counts.items() if status != "archived")
         b["default_workspace_kind"] = _default_workspace_kind(b)
+        # Folder IDENTITY for the switcher's grouping. Two boards may store the
+        # same folder under different spellings (`~/Developer` can be a symlink
+        # to a volume path), so group by the resolved path while the UI keeps
+        # showing the stored spelling.
+        b["workspace_group"] = _workspace_group(b.get("default_workdir"))
+        # Recency for the switcher's newest-first order. A board with task/event
+        # rows is dated by its newest row; one that holds no rows yet (fresh,
+        # imported, or legacy) falls back to its own files' mtimes, floored at
+        # the board.json creation stamp.
+        try:
+            created_at = int(b.get("created_at") or 0) or None
+        except (TypeError, ValueError):
+            created_at = None
+        touched_at = last_row_at or _board_touched_at(b["slug"], created_at)
+        b["created_at"] = created_at or touched_at or None
+        b["last_activity_at"] = touched_at or None
         pid = b["project_id"] = b.get("project_id") or None
         proj = proj_map.get(pid) if pid else None
         b["project_name"] = proj.name if proj else None
