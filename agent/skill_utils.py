@@ -778,6 +778,30 @@ def fresh_auto_load_enabled() -> bool:
     return _skills_cfg_get("fresh_auto_load") is not False
 
 
+# How much per-skill metadata the system-prompt index carries. The index is a DISCOVERY surface:
+# a name and a one-line description are enough to recognise a skill but not to choose between two
+# plausible ones, which is what tags answer cheaply. Reference names cost ~4x more than tags for
+# the same library (measured: +11.8k chars for tags over 259 skills, +16.5k for tags+ref stems),
+# so they are opt-in rather than default.
+INDEX_DETAIL_LEVELS = ("off", "tags", "full")
+INDEX_DETAIL_DEFAULT = "tags"
+INDEX_TAG_LIMIT_DEFAULT = 6
+
+
+def get_skill_index_detail() -> str:
+    """``skills.index_detail``: ``off`` (name + description), ``tags`` (default), or ``full``."""
+    raw = str(_skills_cfg_get("index_detail") or INDEX_DETAIL_DEFAULT).strip().lower()
+    return raw if raw in INDEX_DETAIL_LEVELS else INDEX_DETAIL_DEFAULT
+
+
+def get_skill_index_tag_limit() -> int:
+    """``skills.index_tags_limit``: tags printed per row (default 6)."""
+    try:
+        return max(0, int(_skills_cfg_get("index_tags_limit") or INDEX_TAG_LIMIT_DEFAULT))
+    except (TypeError, ValueError):
+        return INDEX_TAG_LIMIT_DEFAULT
+
+
 def fresh_skill_names(*, start=None, window_hours=None, limit=None, roots=None, now=None) -> list[str]:
     """Load names of skills rewritten inside the window, newest first.
 
