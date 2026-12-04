@@ -3,12 +3,35 @@ import asyncio
 import contextlib
 from contextlib import closing
 from dataclasses import asdict, replace
+from typing import Iterable
+import logging
 import threading
 import json
 from pathlib import Path
 import sqlite3
 
 from persistence.core.errors import AuthorityRefusal
+
+logger = logging.getLogger(__name__)
+
+
+def _with_fresh_skills(skills: "Iterable[str]", workspace) -> list[str]:
+    """Append skills a previous card rewrote, so a board's own edits reach the next worker.
+
+    The skills index carries a name and a one-line description only: a card that rewrites a skill
+    body or a bundled reference is invisible to the next worker unless that worker actually loads
+    it. The window/limit come from ``skills.fresh_auto_load_hours`` / ``_limit``; turning
+    ``skills.fresh_auto_load`` off restores the old index-only behaviour.
+    """
+    from agent.skill_utils import fresh_auto_load_enabled, fresh_skill_names
+    if not fresh_auto_load_enabled():
+        return list(skills)
+    try:
+        fresh = fresh_skill_names(start=workspace)
+    except Exception:  # a preload must never cost a claim
+        logger.debug("Fresh-skill preload skipped", exc_info=True)
+        return list(skills)
+    return list(dict.fromkeys([*skills, *fresh]))
 
 
 def build_kanban_policy(connection, params, config):
@@ -45,6 +68,10 @@ def build_kanban_policy(connection, params, config):
             if kb._retry_status_for_run(conn, task.id, task.current_run_id) == 'review':
                 # Same rule as the dispatcher's review lane: the reviewer always loads sdlc-review.
                 skills = list(dict.fromkeys([*skills, 'sdlc-review']))
+            # Skills this board rewrote inside the freshness window (a background auto-review card
+            # edits SKILL.md / references) are loaded, not merely listed: the index cannot carry a
+            # body change, so a rewrite would otherwise never reach the next worker.
+            skills = _with_fresh_skills(skills, task.workspace_path)
     except (ValueError, OSError, sqlite3.Error) as exc:
         raise AuthorityRefusal('invalid_kanban_claim') from exc
     cwd = task.workspace_path

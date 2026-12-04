@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import threading
+import time
 from pathlib import Path, PurePath
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
@@ -120,7 +121,7 @@ _ENV_DETECT_CACHE: dict[str, bool] = {}
 
 def _detect_kanban() -> bool:
     # Mirror tools/kanban_tools.py: a dispatcher-spawned worker (env vars, but
-    # only when this execution OWNS the task — delegate children / in-process
+    # only when this execution OWNS the task - delegate children / in-process
     # cron see the worker's vars) or a profile opted into the kanban toolset.
     if os.getenv("HERMES_KANBAN_TASK") or os.getenv("HERMES_KANBAN_BOARD"):
         try:
@@ -198,7 +199,7 @@ def skill_matches_apps(frontmatter: dict[str, Any]) -> bool:
 
 _RAW_CONFIG_CACHE: dict[tuple[str, int, int, int, int], dict[str, Any]] = {}
 # A multiplexed watcher rotates through up to ~32 published profile/project scopes plus
-# the ambient one (#141610), so a miss must not drop the whole cache — only a stale
+# the ambient one (#141610), so a miss must not drop the whole cache - only a stale
 # signature entry. The bound retires entries a config's own edits leave behind.
 _RAW_CONFIG_CACHE_MAX = 128
 # Guards every cache read/publish/evict: concurrent tool threads share it, and an unlocked
@@ -207,7 +208,7 @@ _RAW_CONFIG_CACHE_LOCK = threading.Lock()
 
 
 def _raw_config_cache_clear() -> None:
-    """Test hook — drop the shared raw config cache."""
+    """Test hook - drop the shared raw config cache."""
     with _RAW_CONFIG_CACHE_LOCK:
         _RAW_CONFIG_CACHE.clear()
 
@@ -323,7 +324,7 @@ _EXTERNAL_DIRS_CACHE: dict[tuple[str, int, int, int, int], list[Path]] = {}
 
 
 def _external_dirs_cache_clear() -> None:
-    """Test hook — drop the in-process cache."""
+    """Test hook - drop the in-process cache."""
     _EXTERNAL_DIRS_CACHE.clear()
     _raw_config_cache_clear()
 
@@ -400,10 +401,10 @@ def display_skill_create_dir() -> str:
 
 
 # Cross-directory precedence, lowest tier wins: trusted project > local profile > skills.create_dir >
-# skills.external_dirs. Inside ONE tier two different skills sharing a name stay ambiguous — refused,
-# never guessed (59da8ec4e) — while identical copies under one root resolve to the shallowest.
+# skills.external_dirs. Inside ONE tier two different skills sharing a name stay ambiguous - refused,
+# never guessed (59da8ec4e) - while identical copies under one root resolve to the shallowest.
 TIER_PROJECT, TIER_LOCAL, TIER_CREATE_DIR, TIER_EXTERNAL = range(4)
-# Leading words of every same-tier refusal (skill_view error, preload/cron label) — one spelling.
+# Leading words of every same-tier refusal (skill_view error, preload/cron label) - one spelling.
 AMBIGUOUS_SKILL_PREFIX = "Ambiguous skill name "
 # (shadowed path, *sorted higher-tier paths) already judged: the identity check (it hashes both
 # SKILL.md files) and its one-time warning run once per pairing, not on every catalog resolve.
@@ -411,7 +412,7 @@ _SHADOW_CHECKED: set[tuple[str, ...]] = set()
 
 
 def get_skill_search_roots(local: Optional[Path] = None, *, include_project: bool = True) -> list[tuple[int, Path]]:
-    """``(tier, dir)`` for every skill root in precedence order — the ONE ordering the skills list,
+    """``(tier, dir)`` for every skill root in precedence order - the ONE ordering the skills list,
     prompt index, slash commands, skill_view, preload and cron share. *local* overrides the profile
     skills dir (skills_tool passes its live root); that entry is kept even when missing."""
     roots = [(TIER_PROJECT, d) for d in get_project_skills_dirs()] if include_project else []
@@ -464,7 +465,7 @@ def pick_skill_candidate(candidates) -> tuple[Optional[int], list[int]]:
 
 
 def is_disabled_entry(entry: dict[str, Any], disabled: set[str]) -> bool:
-    """``skills.disabled`` matches a resolved catalog entry by its declared name OR its ``load_name`` —
+    """``skills.disabled`` matches a resolved catalog entry by its declared name OR its ``load_name`` -
     the exact path a same-tier duplicate's list/config/web row shows (``a/one``) and saves. A unique
     copy elsewhere that merely sits at the same relative path is not matched."""
     return not disabled.isdisjoint({str(entry["name"]), entry.get("load_name")} - {None})
@@ -576,14 +577,14 @@ def project_root_anchor() -> Optional[Path]:
 
 def find_project_root(start: Optional[Path] = None) -> Optional[Path]:
     """Nearest ancestor containing ``.git`` (dir or worktree file), or None.
-    Without *start*, the surface's effective working directory wins over the process cwd — the same
+    Without *start*, the surface's effective working directory wins over the process cwd - the same
     ladder every other cwd consumer reads (``resolve_agent_cwd``: session-bound cwd, then the scope's
     ``TERMINAL_CWD``, then the process cwd). The session cwd comes first because a multi-session host
     (TUI/desktop gateway) pins each session's workspace there while its terminal scope resolves a
     placeholder ``terminal.cwd`` to ``$HOME``; reading only the scope made every project skill invisible
     on those surfaces (#114359). ``TERMINAL_CWD`` is the per-surface workdir the terminal tool and cron
     jobs use (a cron job sets it from its per-job ``workdir`` without chdir'ing the scheduler process),
-    which lets non-interactive surfaces inherit a prior interactive trust decision by project identity —
+    which lets non-interactive surfaces inherit a prior interactive trust decision by project identity -
     and a surface with no workdir in a trusted repo simply resolves no project and loads nothing (#48975).
 
     When the walk above the effective cwd finds no repository at all, the explicit anchor
@@ -681,12 +682,12 @@ def get_untrusted_project_skills_root() -> Optional[tuple[Path, int]]:
 
 # ── Project skill quarantine (scan-time injection defense) ──────────────── Trust (`hermes skills trust`)
 # is a REPO-level decision made once; the repo's skill content keeps changing underneath it with every pull.
-# The hub install path runs skills_guard on install, but project skills are read straight from a checkout —
+# The hub install path runs skills_guard on install, but project skills are read straight from a checkout -
 # without this gate a `git pull` could inject a malicious skill into an already-trusted repo with no scan
 # anywhere (#48974). Every project SKILL.md's parent dir is scanned with the same skills_guard scanner the
 # hub uses (content-hash cached, so the cost is one scan per skill per content change). A "dangerous"
 # verdict quarantines the skill: it is excluded from the index, skills_list, skill_view, and slash commands.
-# "caution" loads (matches hub behavior for prose-level keyword hits) — the quarantine is for
+# "caution" loads (matches hub behavior for prose-level keyword hits) - the quarantine is for
 # high-confidence findings only. The scan cache lives under HERMES_HOME, never inside the repo (we don't
 # write artifacts into the user's checkout).
 _PROJECT_SCAN_SOURCE = "project-local"
@@ -696,7 +697,7 @@ _PROJECT_QUARANTINE_CACHE: dict[str, bool] = {}  # skill_dir -> quarantined
 def is_quarantined_project_skill(skill_md) -> bool:
     """True when a project skill's scan verdict is ``dangerous``. Fail-closed: a
     scanner crash or missing scanner quarantines the skill. Scans
-    unconditionally — non-project callers should not call this."""
+    unconditionally - non-project callers should not call this."""
     skill_dir = Path(skill_md).parent
     try:
         key = str(skill_dir.resolve())
@@ -711,19 +712,123 @@ def is_quarantined_project_skill(skill_md) -> bool:
         result, _prov = scan_skill_cached(skill_dir, source=_PROJECT_SCAN_SOURCE, cache_dir=cache_dir)
         quarantined = result.verdict == "dangerous"
         if quarantined:
-            logger.warning("Project skill quarantined (verdict=dangerous): %s — %s", skill_dir, result.summary)
+            logger.warning("Project skill quarantined (verdict=dangerous): %s - %s", skill_dir, result.summary)
     except Exception:
-        logger.warning("Project skill scan failed — quarantining (fail closed): %s", skill_dir, exc_info=True)
+        logger.warning("Project skill scan failed - quarantining (fail closed): %s", skill_dir, exc_info=True)
         quarantined = True
     _PROJECT_QUARANTINE_CACHE[key] = quarantined
     return quarantined
 
 
 def iter_project_skill_files(project_dir: Path):
-    """Yield non-quarantined SKILL.md files under a trusted project dir — the
+    """Yield non-quarantined SKILL.md files under a trusted project dir - the
     single iteration chokepoint for the project tier, so the quarantine cannot
     be bypassed by a call site forgetting the check."""
     yield from (p for p in iter_skill_index_files(project_dir, "SKILL.md") if not is_quarantined_project_skill(p))
+
+
+# ── Fresh-skill preload (continuous development) ──────────────────────────── The skills index
+# carries a name and a one-line description; a card that rewrites a skill BODY or a bundled
+# reference leaves no trace in that index, so the next worker only sees the change if it happens to
+# call skill_view. A board that rewrites its own skills (the background auto-review lane) therefore
+# needs "freshly rewritten" to be a LOAD decision, not a hope. These knobs make that decision:
+# `skills.fresh_auto_load` (default on), `skills.fresh_auto_load_hours` (48), and
+# `skills.fresh_auto_load_limit` (3). The window bounds it: a rewrite ages out and reverts to being
+# an ordinary index row, so nothing is preloaded forever.
+FRESH_SKILL_WINDOW_HOURS = 48.0
+FRESH_SKILL_LIMIT = 3
+_FRESH_SKILL_MD_CAP = 400  # Markdown files inspected per skill; a skill is small by contract
+
+
+def project_skills_dirs_for(start) -> list[Path]:
+    """Trusted project-local skill dirs for an explicit *start* directory.
+
+    :func:`get_project_skills_dirs` answers for the CURRENT surface cwd. A dispatcher claiming a
+    card must ask about the card's workspace instead - a directory the claiming process never
+    chdir'd into - or the project tier is silently resolved against the wrong repository.
+    """
+    if _skills_cfg_get("project_discovery") is False:
+        return []
+    try:
+        root = find_project_root(Path(start))
+    except OSError:
+        return []
+    if root is None or not is_project_root_trusted(root):
+        return []
+    return _candidate_project_skills_dirs(root)
+
+
+def _newest_skill_mtime(skill_md: Path) -> float:
+    """Newest mtime of the skill's SKILL.md or any Markdown reference bundled beside it."""
+    newest = skill_md.stat().st_mtime
+    for i, path in enumerate(skill_md.parent.rglob("*.md")):
+        if i >= _FRESH_SKILL_MD_CAP:
+            break
+        if path == skill_md:
+            continue
+        try:
+            newest = max(newest, path.stat().st_mtime)
+        except OSError:
+            continue
+    return newest
+
+
+def fresh_auto_load_enabled() -> bool:
+    """``skills.fresh_auto_load`` (default on): preload skills rewritten inside the window."""
+    return _skills_cfg_get("fresh_auto_load") is not False
+
+
+def fresh_skill_names(*, start=None, window_hours=None, limit=None, roots=None, now=None) -> list[str]:
+    """Load names of skills rewritten inside the window, newest first.
+
+    "Rewritten" means the skill's ``SKILL.md`` or one of its bundled ``.md`` references changed
+    inside *window_hours* - the shape a card leaves behind when it edits a skill mid-board.
+    Resolution follows :func:`get_skill_search_roots` precedence: the first (highest-tier) copy of a
+    name is the one ``skill_view`` would load, so a stale higher-tier copy suppresses a fresh
+    lower-tier one rather than preloading content the model cannot then resolve. Disabled skills are
+    dropped; project-tier copies go through the quarantine gate via :func:`iter_project_skill_files`.
+    """
+    if window_hours is None:
+        window_hours = _skills_cfg_get("fresh_auto_load_hours")
+    if limit is None:
+        limit = _skills_cfg_get("fresh_auto_load_limit")
+    try:
+        window_hours = FRESH_SKILL_WINDOW_HOURS if window_hours is None else float(window_hours)
+        limit = FRESH_SKILL_LIMIT if limit is None else int(limit)
+    except (TypeError, ValueError):
+        window_hours, limit = FRESH_SKILL_WINDOW_HOURS, FRESH_SKILL_LIMIT
+    if limit <= 0:
+        return []
+    cutoff = (time.time() if now is None else now) - max(0.0, window_hours) * 3600.0
+    if roots is None:
+        if start is not None:
+            roots = [(TIER_PROJECT, d) for d in project_skills_dirs_for(start)]
+            roots += get_skill_search_roots(include_project=False)
+        else:
+            roots = get_skill_search_roots()
+    disabled = get_disabled_skill_names()
+    claimed: set[str] = set()
+    fresh: list[tuple[float, str]] = []
+    for tier, root in roots:
+        try:
+            files = iter_project_skill_files(root) if tier == TIER_PROJECT else iter_skill_index_files(root, "SKILL.md")
+            for skill_md in files:
+                name = Path(skill_md).parent.name
+                if name in claimed:
+                    continue
+                claimed.add(name)  # the highest tier that owns the name decides, fresh or stale
+                if name in disabled:
+                    continue
+                try:
+                    newest = _newest_skill_mtime(Path(skill_md))
+                except OSError:
+                    continue
+                if newest >= cutoff:
+                    fresh.append((newest, name))
+        except OSError:
+            continue
+    fresh.sort(key=lambda row: (-row[0], row[1]))
+    return [name for _, name in fresh[:limit]]
 
 
 def normalize_skill_lookup_name(identifier: str) -> str:
@@ -761,7 +866,7 @@ def normalize_skill_lookup_name(identifier: str) -> str:
         return str(identifier_path.resolve().relative_to(primary_root.resolve()))
     except Exception:
         logger.debug("Skill identifier %r is an absolute path outside trusted skills "
-                     "roots — passing through unchanged (skill_view will reject it)", raw_identifier)
+                     "roots - passing through unchanged (skill_view will reject it)", raw_identifier)
         return raw_identifier
 
 
