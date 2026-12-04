@@ -91,12 +91,12 @@ describe('board switcher', () => {
   it('groups boards under their workspace folder, newest folder first', async () => {
     vi.mocked(fetchBoards).mockResolvedValueOnce({
       boards: [
-        { default_workdir: '/dev/land', last_activity_at: 10, name: 'Land old', slug: 'land-old' },
-        { default_workdir: '/dev/aphrodite', last_activity_at: 30, name: 'Aphrodite', slug: 'aph' },
+        { default_workdir: '/dev/alpha', last_activity_at: 10, name: 'Alpha old', slug: 'alpha-old' },
+        { default_workdir: '/dev/beta', last_activity_at: 30, name: 'Beta', slug: 'beta' },
         // Trailing slash must not split the folder into a second group.
-        { default_workdir: '/dev/land/', last_activity_at: 20, name: 'Land new', slug: 'land-new' }
+        { default_workdir: '/dev/alpha/', last_activity_at: 20, name: 'Alpha new', slug: 'alpha-new' }
       ],
-      current: 'aph'
+      current: 'beta'
     })
 
     mount()
@@ -104,13 +104,13 @@ describe('board switcher', () => {
 
     const groups = (await screen.findAllByText(/^\/dev\//)).map(node => node.textContent)
 
-    expect(groups).toEqual(['/dev/aphrodite', '/dev/land'])
+    expect(groups).toEqual(['/dev/beta', '/dev/alpha'])
 
     // Each group is a labelled role=group, so a screen reader announces which
     // workspace folder the boards below it belong to.
-    const land = screen.getByRole('group', { name: '/dev/land' })
+    const alpha = screen.getByRole('group', { name: '/dev/alpha' })
 
-    expect(within(land).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Land new', 'Land old'])
+    expect(within(alpha).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Alpha new', 'Alpha old'])
   })
 
   it('pins boards as tabs that switch and survive a reload', async () => {

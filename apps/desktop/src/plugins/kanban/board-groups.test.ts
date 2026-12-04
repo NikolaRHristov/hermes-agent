@@ -11,24 +11,24 @@ const board = (over: Partial<BoardMeta> & { slug: string }): BoardMeta => ({
 describe('groupBoardsByWorkspace', () => {
   it('groups boards by their workspace folder, newest board first inside each', () => {
     const groups = groupBoardsByWorkspace([
-      board({ default_workdir: '/Users/dev/land/', last_activity_at: 100, slug: 'land-old' }),
-      board({ default_workdir: '/Users/dev/aphrodite', last_activity_at: 300, slug: 'aph' }),
-      board({ default_workdir: '/Users/dev/land', last_activity_at: 200, slug: 'land-new' })
+      board({ default_workdir: '/Users/dev/alpha/', last_activity_at: 100, slug: 'alpha-old' }),
+      board({ default_workdir: '/Users/dev/beta', last_activity_at: 300, slug: 'beta' }),
+      board({ default_workdir: '/Users/dev/alpha', last_activity_at: 200, slug: 'alpha-new' })
     ])
 
-    expect(groups.map(g => g.label)).toEqual(['aphrodite', 'land'])
+    expect(groups.map(g => g.label)).toEqual(['beta', 'alpha'])
     // Trailing slashes never split a folder into two groups.
     expect(groups[1].boards.map(b => b.slug)).toEqual(['land-new', 'land-old'])
-    expect(groups[1].path).toBe('/Users/dev/land')
+    expect(groups[1].path).toBe('/Users/dev/alpha')
   })
 
   it('puts the no-workspace catch-all last, however recently it was touched', () => {
     const groups = groupBoardsByWorkspace([
       board({ last_activity_at: 900, slug: 'scratch' }),
-      board({ default_workdir: '/Users/dev/land', last_activity_at: 10, slug: 'land' })
+      board({ default_workdir: '/Users/dev/alpha', last_activity_at: 10, slug: 'alpha' })
     ])
 
-    expect(groups.map(g => g.key)).toEqual(['/Users/dev/land', NO_WORKSPACE_GROUP])
+    expect(groups.map(g => g.key)).toEqual(['/Users/dev/alpha', NO_WORKSPACE_GROUP])
     expect(groups[1].label).toBe('')
   })
 
@@ -41,22 +41,22 @@ describe('groupBoardsByWorkspace', () => {
   it('merges two spellings of one folder and shows the shortest', () => {
     const groups = groupBoardsByWorkspace([
       board({
-        default_workdir: '/mnt/volumes/projects/land',
+        default_workdir: '/mnt/volumes/projects/atlas',
         last_activity_at: 1,
         slug: 'mounted',
-        workspace_group: '/mnt/volumes/projects/land'
+        workspace_group: '/mnt/volumes/projects/atlas'
       }),
       board({
-        default_workdir: '/srv/land',
+        default_workdir: '/srv/atlas',
         last_activity_at: 2,
         slug: 'shortcut',
-        workspace_group: '/mnt/volumes/projects/land'
+        workspace_group: '/mnt/volumes/projects/atlas'
       })
     ])
 
     expect(groups).toHaveLength(1)
-    expect(groups[0].path).toBe('/srv/land')
-    expect(groups[0].label).toBe('land')
+    expect(groups[0].path).toBe('/srv/atlas')
+    expect(groups[0].label).toBe('atlas')
     expect(groups[0].boards.map(b => b.slug)).toEqual(['shortcut', 'mounted'])
   })
 
