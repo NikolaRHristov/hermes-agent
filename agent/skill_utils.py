@@ -785,7 +785,7 @@ def fresh_auto_load_enabled() -> bool:
 # so they are opt-in rather than default.
 INDEX_DETAIL_LEVELS = ("off", "tags", "full")
 INDEX_DETAIL_DEFAULT = "tags"
-INDEX_TAG_LIMIT_DEFAULT = 6
+INDEX_TAG_LIMIT_DEFAULT = 4
 
 
 def get_skill_index_detail() -> str:

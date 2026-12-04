@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import queue
+import re
 import sys
 import threading
 from collections import OrderedDict
@@ -1346,9 +1347,12 @@ def _metadata_suffix(entry: dict, detail: str, tag_limit: int) -> str:
     if detail == "off":
         return ""
     parts: list[str] = []
-    tags = [t for t in (entry.get("tags") or []) if t][:tag_limit]
+    # A tag the skill's own name or category already spells out ("rust", "async" on
+    # rust-async-runtime-hazards) buys nothing: the model reads the row's name first.
+    known = set(re.split(r"[-_/ ]+", f"{entry.get('skill_name') or ''} {entry.get('category') or ''}".lower()))
+    tags = [t for t in (entry.get("tags") or []) if t and t.lower() not in known][:tag_limit]
     if tags:
-        parts.append("tags: " + ", ".join(tags))
+        parts.append(", ".join(tags))
     if detail == "full":
         count = int(entry.get("ref_count") or 0)
         if count:
