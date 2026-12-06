@@ -1231,6 +1231,16 @@ skills:
   #   - ~/.agents/skills
   #   - /home/shared/team-skills
 
+  # How a preloaded skill reaches the prompt: `hermes -s <skill>`, a kanban
+  # card's `skills`, and skills.auto_load all use this. "toc" (default) sends
+  # the skill as a map - name, description, every heading with its line range,
+  # supporting-file paths, and the read_file/skill_view instructions that make
+  # it usable - and leaves the body on disk to be read on demand. "full"
+  # inlines the whole SKILL.md, which for a six-skill bundle is ~31k tokens of
+  # system prompt before the first file is opened. Skills under ~1.2 KB, or
+  # with fewer than two headings, always arrive in full.
+  # preload_format: toc
+
 # =============================================================================
 # Agent Behavior
 # =============================================================================
