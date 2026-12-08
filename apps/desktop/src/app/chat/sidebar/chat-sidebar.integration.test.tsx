@@ -157,16 +157,21 @@ describe('ChatSidebar navigation activity', () => {
       $sessions.set(sessionRows)
     })
 
-    for (const [pathname, currentView, label] of [
-      ['/capabilities', 'capabilities', 'Capabilities'],
-      ['/messaging', 'messaging', 'Messaging'],
-      ['/artifacts', 'artifacts', 'Artifacts'],
-      ['/cron', 'cron', en.cron.title]
+    // These four rows are hidden in this build (HIDDEN_NAV_IDS, nav-items.tsx):
+    // the route still resolves, but no nav row renders, so a focused workspace
+    // group leaves the whole nav unlit. The positive case - a current route's
+    // row lighting up - is covered below by a contributed row (Reports), which
+    // the hidden set does not touch.
+    for (const [pathname, currentView] of [
+      ['/capabilities', 'capabilities'],
+      ['/messaging', 'messaging'],
+      ['/artifacts', 'artifacts'],
+      ['/cron', 'cron']
     ] as const) {
       cleanup()
       focus('workspace-group')
       renderSidebar(pathname, currentView)
-      expectOnlyCurrent(label)
+      expectOnlyCurrent(null)
       expectOnlySelectedSession(null)
 
       focus('tile-one-group')

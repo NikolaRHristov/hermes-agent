@@ -66,6 +66,27 @@ const NAV_VIEWS: Partial<Record<string, AppView>> = {
   messaging: 'messaging'
 }
 
+/** Rows this build keeps OFF the sidebar.
+ *
+ *  The pages themselves are untouched: every route still resolves by URL and
+ *  from the command palette, so nothing becomes unreachable - only the nav row
+ *  is gone. Ids are the built-in rows' own plus a `sidebar.nav` contribution's
+ *  registered id, which `ctx.register` namespaces to `${pluginId}:${id}` (the
+ *  built-in kanban plugin contributes `nav` under id `kanban`).
+ *
+ *  Deliberately a filter and not a deletion from `SIDEBAR_NAV`: the default
+ *  list stays the single source of truth for every surface that reads it, and
+ *  restoring a row is dropping its id here. `new-session` is absent - it is an
+ *  action, not a page, and it is the sidebar's only way to start a chat. */
+export const HIDDEN_NAV_IDS: ReadonlySet<string> = new Set([
+  'capabilities',
+  'messaging',
+  'inbox',
+  'artifacts',
+  'cron',
+  'kanban:nav'
+])
+
 export function navItemActive(item: SidebarNavItem, currentView: AppView, pathname: string): boolean {
   if (currentView === 'extension') {
     return Boolean(item.route) && pathname === item.route
@@ -85,7 +106,10 @@ export function useSidebarNavItems(
   return useMemo(
     () =>
       applySidebarNavPrefs(
-        [...SIDEBAR_NAV, ...contributedNav].filter(shownInMode(interfaceMode)).filter(inboxNavShown(inboxAvailable)),
+        [...SIDEBAR_NAV, ...contributedNav]
+          .filter(item => !HIDDEN_NAV_IDS.has(item.id))
+          .filter(shownInMode(interfaceMode))
+          .filter(inboxNavShown(inboxAvailable)),
         navPrefs
       ),
     [contributedNav, inboxAvailable, interfaceMode, navPrefs]
