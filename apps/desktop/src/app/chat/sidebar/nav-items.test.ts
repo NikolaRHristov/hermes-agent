@@ -20,10 +20,11 @@ describe('hidden sidebar nav rows', () => {
     expect(HIDDEN_NAV_IDS.has('new-session')).toBe(false)
   })
 
-  it('hides the kanban plugin row by its registered id', () => {
+  it('leaves the kanban plugin row available to its own switch', () => {
     // `ctx.register` namespaces a contribution to `${pluginId}:${id}`; the
     // built-in kanban plugin registers its nav row as `nav` under `kanban`.
-    expect(HIDDEN_NAV_IDS.has('kanban:nav')).toBe(true)
+    // That row is gated by the plugin's enable switch, not by this filter.
+    expect(HIDDEN_NAV_IDS.has('kanban:nav')).toBe(false)
   })
 
   it('leaves no other built-in row hidden', () => {

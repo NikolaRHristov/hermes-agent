@@ -5,8 +5,10 @@
  * through `ctx.rest` (namespace-scoped to `/api/plugins/kanban`). No new
  * backend, no core edits.
  *
- * Ships OFF by default (`defaultEnabled: false`): it inventories in
- * Capabilities ▸ Plugins and registers nothing until the user flips the switch.
+ * Ships ON in this checkout (`defaultEnabled: true`; upstream ships it off so it
+ * only inventories in Capabilities ▸ Plugins): the sidebar row, board page and
+ * status-bar count register on launch. An explicit `false` in the user's plugin
+ * decisions still wins over this default.
  */
 
 import './kanban.css'
@@ -82,7 +84,7 @@ const plugin: HermesPlugin = {
   id: 'kanban',
   name: 'Kanban',
   description: 'Multi-agent task board — board page, sidebar entry, and a live in-flight count in the status bar.',
-  defaultEnabled: false,
+  defaultEnabled: true,
   register(ctx) {
     ctx.i18n.register(KANBAN_LOCALES)
     ctx.onDispose(bindApi(ctx.rest, ctx.storage, ctx.socket, { os: ctx.os, t: ctx.i18n.t }))

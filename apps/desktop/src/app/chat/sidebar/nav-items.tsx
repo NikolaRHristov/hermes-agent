@@ -70,9 +70,10 @@ const NAV_VIEWS: Partial<Record<string, AppView>> = {
  *
  *  The pages themselves are untouched: every route still resolves by URL and
  *  from the command palette, so nothing becomes unreachable - only the nav row
- *  is gone. Ids are the built-in rows' own plus a `sidebar.nav` contribution's
- *  registered id, which `ctx.register` namespaces to `${pluginId}:${id}` (the
- *  built-in kanban plugin contributes `nav` under id `kanban`).
+ *  is gone. Ids are the built-in rows' own; a `sidebar.nav` contribution's
+ *  registered id is `${pluginId}:${id}` (e.g. `kanban:nav`) and is deliberately
+ *  NOT hidden here - the kanban row is opt-in through its plugin switch, so the
+ *  row must appear as soon as that switch is on.
  *
  *  Deliberately a filter and not a deletion from `SIDEBAR_NAV`: the default
  *  list stays the single source of truth for every surface that reads it, and
@@ -83,8 +84,7 @@ export const HIDDEN_NAV_IDS: ReadonlySet<string> = new Set([
   'messaging',
   'inbox',
   'artifacts',
-  'cron',
-  'kanban:nav'
+  'cron'
 ])
 
 export function navItemActive(item: SidebarNavItem, currentView: AppView, pathname: string): boolean {
