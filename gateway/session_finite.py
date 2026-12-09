@@ -6,11 +6,8 @@ from persistence.core.errors import AuthorityRefusal
 
 _finite_turn = ContextVar('finite_turn', default=None)
 _unattended_turn = ContextVar('unattended_turn', default=False)
-# A turn run inside an admission-owned managed worker (a kanban card's worker, not a
-# viewer's `chat -q`). The finite flag alone cannot tell them apart, and the background
-# review needs to: a one-shot CLI turn exits with the review thread, while a worker can be
-# made to wait for it (agent/managed_worker.py drains it before retiring the agent).
 _managed_worker_turn = ContextVar('managed_worker_turn', default=False)
+_hermes_launched_turn = ContextVar('hermes_launched_turn', default=False)
 
 
 def managed_worker_turn():
@@ -49,13 +46,22 @@ def unattended_turn():
     return _unattended_turn.get()
 
 
+def hermes_launched_turn():
+    """A finite turn a Hermes turn submitted (its ``chat -q`` ran under the terminal tool, or a Kanban
+    worker): no person asked for it, so its remote repository writes are refused like the
+    starting turn's (``approval.gate``). Admission only ever adds this, never clears it."""
+    return _hermes_launched_turn.get()
+
+
 @contextmanager
-def finite_turn_scope(finite, unattended=False):
+def finite_turn_scope(finite, unattended=False, hermes_launched=False):
     token = _finite_turn.set(finite)
     unattended_token = _unattended_turn.set(bool(finite and unattended))
+    launched_token = _hermes_launched_turn.set(bool(finite and hermes_launched))
     try:
         yield
     finally:
+        _hermes_launched_turn.reset(launched_token)
         _unattended_turn.reset(unattended_token)
         _finite_turn.reset(token)
 
@@ -68,11 +74,17 @@ def admit_finite(params, *, submitter=None):
         raise AuthorityRefusal('invalid_params')
     if params.get('unattended') and submitter is not None and not _may_run_unattended(*submitter):
         raise AuthorityRefusal('invalid_params')
+    # Any client may say a Hermes turn launched it: the flag only takes trust away, so it needs no
+    # authority. ``false`` is its absence; ``true`` has a meaning only on a finite turn.
+    if 'hermes_launched' in params and (type(params['hermes_launched']) is not bool
+                                        or (params['hermes_launched'] and params.get('finite') is not True)):
+        raise AuthorityRefusal('invalid_params')
     if 'finite' not in params:
         return {}
     if type(params['finite']) is not bool:
         raise AuthorityRefusal('invalid_params')
-    return {'finite': params['finite'], **({'unattended': True} if params.get('unattended') else {})}
+    return {'finite': params['finite'], **({'unattended': True} if params.get('unattended') else {}),
+            **({'hermes_launched': True} if params.get('hermes_launched') else {})}
 
 
 def _may_run_unattended(connection, ref):
@@ -92,7 +104,8 @@ async def execute_finite_admission(authority, ref, row):
     from gateway.session_display import display_turn_scope, submission_turn_scope
     from gateway.session_surface import surface_turn_scope
     from gateway.session_cli_turn import cli_turn_scope
-    with finite_turn_scope(row['payload'].get('finite', False), row['payload'].get('unattended') is True), \
+    with finite_turn_scope(row['payload'].get('finite', False), row['payload'].get('unattended') is True,
+                           row['payload'].get('hermes_launched') is True), \
             surface_turn_scope(row['payload'].get('surface_v1')), \
             display_turn_scope(row['admission_id'], row['payload'].get('display_v1')), \
             submission_turn_scope(row['admission_id'], row.get('request_id')), \
