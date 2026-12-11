@@ -17,7 +17,7 @@ LEG = "Install and update E2E / windows: installer-script -> hermes-update (v0.2
 GATE = "Install and update E2E / Source matrix gate"
 # The live-system guard refuses a child argv holding the word "update" (as the install-e2e
 # caller's name does), so the git-backed waive test waives a CI job instead.
-CI_JOB = "Full CI pipeline / Python tests / e2e"
+CI_JOB = "Full CI pipeline / Python tests / Run tests (1/6)"
 REQUIRED = ["admit", "ci", "install-e2e", "candidates-win32-x64"]
 COMMIT = "c" * 40
 RUN_ID = 777
@@ -327,6 +327,6 @@ def test_planners_are_refused_and_reusable_workflow_legs_are_waivable():
                     [detect])
     # A matrix caller: GitHub appends the matrix values, cut short past about a hundred characters.
     signed = "Windows signed-package acceptance (x64, https://hermes-assets.nousresearch.com/releases/tag/rc.2-..."
-    bundle = f"{signed} / packaged bundle (open-app-update)"
-    assert waiver.plan([{"name": bundle, "conclusion": "failure"}, {"name": f"{signed} / e2e", "conclusion": "skipped"}],
+    bundle = f"{signed} / Windows packaged bundle (open-app-update)"
+    assert waiver.plan([{"name": bundle, "conclusion": "failure"}],
                        [bundle]) == {"windows-packaged": [bundle]}
