@@ -158,8 +158,24 @@ def _memory_provider_init_kwargs(agent, platform) -> dict[str, Any]:
         _val = getattr(agent, f"_{_ident}")
         if _val:
             kwargs[_ident] = _val
-    if agent.session_cwd:
-        kwargs["cwd"] = agent.session_cwd
+    # The workspace, for providers that scope by repository.
+    #
+    # `agent.session_cwd` is assigned in `init_agent` ~900 lines *after* this runs, so on the
+    # desktop it was always empty here: the Hindsight plugin received no cwd, could not find a
+    # repository, rendered its `{project}` template to nothing and fell back to the static
+    # `bank_id` - silently, at debug level. Measured on three sessions in a row, all resolving
+    # to the fallback bank while their workspace was the repository the whole time.
+    #
+    # The declared cwd is already known in this context (the same value `init_usage_state`
+    # reads), so take it from there rather than waiting for the attribute to exist.
+    _cwd = getattr(agent, "session_cwd", None) or ""
+    if not _cwd:
+        with suppress(Exception):
+            from agent.runtime_cwd import scoped_session_cwd
+
+            _cwd = scoped_session_cwd()
+    if _cwd:
+        kwargs["cwd"] = _cwd
     # Profile identity for per-profile provider scoping
     with suppress(Exception):
         from hermes_cli.profiles import get_active_profile_name
