@@ -21,7 +21,14 @@
 # recorded tool digest instead of re-hashing every entry. `hermes pm
 # install` and `hermes update` keep that check.
 # ============================================================================
-_HERMES_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_HERMES_REPO="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+# A `cd` that prints (a zsh chpwd hook, a wrapped builtin) is captured into the
+# substitution above ahead of the path, so keep the last line and require it to
+# name this checkout.
+_HERMES_REPO="${_HERMES_REPO##*$'\n'}"
+if [ ! -f "$_HERMES_REPO/scripts/_activation.sh" ]; then
+    _HERMES_REPO="$PWD"
+fi
 # Options: `--test-extras a,b` selects the test environment's runtime extras
 # (default: [all]); `--` ends options.
 # A bare `source ./activate` inherits the caller's positional parameters.
